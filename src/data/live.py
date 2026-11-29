@@ -216,7 +216,12 @@ def build(state: Dict) -> Optional[Dict]:
             con.unregister("_df")
     pipeline.compute(path=TMP_DB, write=True)
     last_trade = max((str(t.get("trading_time", "")) for t in state.get("trade", {}).values()), default="")
+    started = str((state.get("_meta") or {}).get("started") or "")
+    # luồng room chỉ gửi tin khi mã có giao dịch khối ngoại: bộ ghi chạy từ trước 09:00 → mã chưa có tin = 0 THẬT;
+    # bật giữa phiên → giao dịch khối ngoại trước lúc bật bị thiếu (KHÔNG phải 0) → giao diện ghi rõ là số một phần
+    foreign_full = bool(started) and started[11:16] <= "09:00"
     info = {"session_date": pd.Timestamp(today), "built_at": now_vn().replace(tzinfo=None), "n_symbols": len(srows),
+            "stream_since": started[:19], "foreign_full": foreign_full,
             "n_traded": n_traded, "n_room": len(state.get("room", {})), "last_tick": last_trade[:19],
             "seconds": round(time.time() - t0, 1)}
     db.replace_table("live_meta", pd.DataFrame([info]), TMP_DB)

@@ -1,6 +1,6 @@
 # Dữ liệu mẫu (bước B13.2)
 
-Thư mục này chứa **dữ liệu thật** trích từ kho DuckDB sau khi tải qua API (SSI FastConnect Data / NEO API) –
+Thư mục này chứa **dữ liệu thật** trích từ kho DuckDB sau khi tải qua API (SSI FastConnect Data V3) –
 không có dữ liệu sinh giả lập, không chứa khóa, token hay thông tin tài khoản.
 
 ```bash
@@ -11,8 +11,8 @@ streamlit run src/app/main.py
 
 | Tệp | Bảng | Nội dung |
 |---|---|---|
-| `raw_daily_stock.csv` | `raw_daily_stock` | JSON gốc DailyStockPrice (SSI) hoặc ảnh chụp cuối phiên stockInfo (NEO), cột `source` ghi nguồn |
-| `raw_daily_index.csv` | `raw_daily_index` | JSON gốc DailyIndex (SSI) / marketInfo (NEO) |
+| `raw_daily_stock.csv` | `raw_daily_stock` | JSON gốc securitiesSummary (SSI REST), hoặc số chốt từ luồng WebSocket (`source = SSI-WS`) trước khi SSI công bố số chính thức |
+| `raw_daily_index.csv` | `raw_daily_index` | JSON gốc indexSummary (SSI REST) |
 | `raw_securities.csv` | `raw_securities` | SecuritiesDetails: loại CK, ListedShare |
 | `raw_index_components.csv` | `raw_index_components` | Thành phần VN30 |
 

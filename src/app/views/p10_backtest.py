@@ -27,7 +27,7 @@ from src.common.config import ROOT, get
 ALERT_NAMES = {"index_concentrated": "1 · Ít mã dẫn dắt", "high_divergence": "2 · Độ vênh cao",
                "foreign_market": "3 · Khối ngoại toàn sàn", "wl_foreign": "4 · WL dòng vốn bất thường",
                "wl_deviation": "5 · WL lệch thị trường", "wl_leader": "6 · WL trong nhóm dẫn dắt",
-               "wl_room": "7 · Room sắp cạn", "system_failover": "8 · Sự cố nguồn"}
+               "wl_room": "7 · Room sắp cạn", "system_failover": "8 · Sự cố nguồn", "index_big_move": "9 · VN-Index biến động mạnh (≥ P95)"}
 
 
 def _pc(v, d: int = 1) -> str:
@@ -54,7 +54,8 @@ def _tab_dedup(p) -> None:
     bt = al[al["mode"] == "backtest"] if not al.empty else al
     c1, c2 = st.columns([3, 1])
     c1.caption(f"Mỗi phiên đánh giá quy tắc 4 lần (10:00, 10:15, 11:00, 14:45) như khi chạy thật; cooldown "
-               f"{get('alerts.cooldown_min')} phút, tối đa {get('alerts.max_market_per_day')} cảnh báo thị trường/ngày.")
+               f"{get('alerts.cooldown_min')} phút, tối đa {get('alerts.max_market_per_day')} cảnh báo thị trường + "
+               f"{get('alerts.max_watch_per_day', 2)} cảnh báo watchlist mỗi ngày.")
     if c2.button("▶ Chạy lại", key="bt_dedup", width="stretch",
                  help=f"Chạy lại {get('alerts.backtest_sessions', 60)} phiên gần nhất với ngưỡng hiện tại trong settings.yaml"):
         _rerun("from src.analytics import alerts; alerts.backtest()", "backtest cảnh báo")
@@ -65,7 +66,7 @@ def _tab_dedup(p) -> None:
     days = sorted(bt["trade_date"].unique())
     mkt = kept[kept["priority"] != "system"]
     per_day = mkt.groupby("trade_date").size().reindex(days, fill_value=0)
-    lim = int(get("alerts.max_market_per_day", 3))
+    lim = int(get("alerts.max_market_per_day", 2)) + int(get("alerts.max_watch_per_day", 2))   # thị trường + watchlist
     kpi_row([kpi("Số phiên", str(len(days)), None, f"{pd.Timestamp(days[0]):%d/%m/%Y} → {pd.Timestamp(days[-1]):%d/%m/%Y}"),
              kpi("Lượt kích hoạt thô", fmt.num(len(bt), 0), None, "trước chống trùng"),
              kpi("Thực sự gửi", fmt.num(len(kept), 0), p["accent"], f"giữ {_pc(len(kept) / len(bt), 0)}"),

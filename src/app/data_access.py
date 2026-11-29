@@ -37,6 +37,50 @@ def live_info() -> Optional[dict]:
         return None
 
 
+# ── danh mục theo dõi ─────────────────────────────────────────────────────────
+def _public() -> bool:
+    from src.common.config import public_mode
+    return public_mode()
+
+
+def watchlist() -> List[str]:
+    """Danh mục đang dùng trên web. Bản công khai: danh mục RIÊNG của người xem trong phiên trình duyệt (khởi tạo từ danh
+    mục chung) – thêm/xóa thoải mái, không ảnh hưởng người khác hay bot. Máy cá nhân: bảng watchlist trong DuckDB."""
+    from src.analytics import watchlist_impact as wi
+    if _public():
+        if "wl_public" not in st.session_state:
+            st.session_state["wl_public"] = list(wi.get_watchlist())
+        return list(st.session_state["wl_public"])
+    return wi.get_watchlist()
+
+
+def wl_add(symbol: str, note: str = "") -> None:
+    from src.analytics import watchlist_impact as wi
+    s = symbol.strip().upper()
+    if _public():
+        cur = watchlist()
+        if s and s not in cur:
+            st.session_state["wl_public"] = cur + [s]
+    else:
+        wi.add(s, note)
+
+
+def wl_remove(symbol: str) -> None:
+    from src.analytics import watchlist_impact as wi
+    if _public():
+        st.session_state["wl_public"] = [x for x in watchlist() if x != symbol.strip().upper()]
+    else:
+        wi.remove(symbol)
+
+
+def wl_clear() -> None:
+    from src.analytics import watchlist_impact as wi
+    if _public():
+        st.session_state["wl_public"] = []
+    else:
+        wi.clear()
+
+
 def session_progress(session_date) -> Optional[float]:
     """Phiên `session_date` đang là phiên tạm tính trong giờ → tỷ lệ thời gian giao dịch đã qua (0–1) tại lần dựng
     gần nhất (9:00–11:30 và 13:00–15:00 = 270 phút). Ngoài phiên / đã có số đóng cửa → None."""

@@ -108,7 +108,7 @@ Lần chạy đầu, kho `data/ffr.duckdb` được **tự dựng từ `data/sna
 | `SSI_API_KEY`, `SSI_API_SECRET` | Khóa SSI FastConnect V3 – tạo tại [developers.ssi.com.vn](https://developers.ssi.com.vn) › Quản lý API Key, nhóm quyền Market Data (không cần Private Key, không cần OTP) | Để tải dữ liệu mới |
 | `SSI_BASE_URL`, `SSI_STREAM_URL` | Mặc định `https://api.ssi.com.vn`, `wss://stream.ssi.com.vn/ws/v3` | Không |
 | `TELEGRAM_BOT_TOKEN` | Token bot riêng, tạo bằng @BotFather (`/newbot`) | Để chạy bot |
-| `TELEGRAM_CHAT_IDS` | chat_id được phép, cách nhau bằng dấu phẩy (lấy bằng @userinfobot). **Để trống = bot không trả lời ai** | Để chạy bot |
+| `TELEGRAM_CHAT_IDS` | chat_id **quản trị viên**, cách nhau bằng dấu phẩy (lấy bằng @userinfobot): dùng mọi chức năng, sửa danh mục chung. Người khác vẫn dùng được bot ở **chế độ khách** (`telegram.guest_mode` trong settings.yaml) | Để chạy bot |
 | `LOG_LEVEL` | `INFO` (mặc định) / `DEBUG` | Không |
 
 ### 5.2. Tệp cấu hình trong `config/`
@@ -158,7 +158,7 @@ python run.py              # thêm --no-bot nếu chỉ cần web, --port 8502 �
 ### 6.3. Tự động hằng ngày (không cần mở web)
 
 ```powershell
-python tools/schedule_windows.py          # đăng ký tác vụ Windows "FTSE Flow Radar - SSI"
+python tools/schedule_windows.py          # đăng ký 2 tác vụ Windows: "FTSE Flow Radar - SSI" (bộ ghi) và "FTSE Flow Radar - Bot"
 python tools/schedule_windows.py --status # xem lần chạy gần nhất / kế tiếp
 python tools/schedule_windows.py --remove # gỡ
 ```
@@ -184,7 +184,7 @@ Máy tắt nhiều ngày: lần chạy sau tự lấp mọi phiên còn thiếu 
 2. Repository `MinhChau536/Rada-dong-von-ngoai-va-do-venh-thi-truong`, branch `main`, main file `src/app/main.py`; *Advanced settings* → Python **3.12**. Không cần nhập secrets.
 3. Bấm **Deploy** – lần đầu khoảng 5–10 phút (cài thư viện + dựng kho từ `data/snapshot/`).
 
-Bản công khai tự bật **chế độ chỉ xem**: khóa sửa watchlist, gửi Telegram và các tác vụ tải dữ liệu. Mỗi lần `git push`, Streamlit Cloud **tự cập nhật** – không phải deploy lại.
+Bản công khai tự bật **chế độ công khai**: không gửi Telegram, không tự tải dữ liệu từ SSI; watchlist là danh mục **riêng của từng người xem** trong phiên trình duyệt (thêm/xóa thoải mái, không ảnh hưởng người khác hay bot); trang Bot Telegram có nút **Mở @FTSERadar_bot** để dùng thử ngay. Mỗi lần `git push`, Streamlit Cloud **tự cập nhật** – không phải deploy lại.
 
 **Dữ liệu tự lên bản công khai.** SSI FastConnect chỉ cho gọi từ IP đã đăng ký, nên máy chủ đám mây không tự tải được. **Trong phiên**, sau mỗi lượt dựng phiên tạm tính (≥ 2 phút/lần), bộ ghi xuất các dòng của hôm nay vào `data/live_snapshot/` (vài trăm KB) và đẩy lên GitHub; máy chủ Cloud dựng lại phiên tạm tính, trang đang mở tự làm mới sau ≤ 20 giây. **Sau đóng cửa**, khi máy cá nhân tải xong số liệu cuối ngày (bộ ghi `recorder_ssi` hoặc `run.py`), `tools/publish_data.py` xuất **gói bổ sung** `data/snapshot_delta/` (chỉ các phiên mới, vài MB) rồi commit + push **đúng thư mục đó** (không bao giờ đụng `.env` hay báo cáo). Streamlit Cloud thấy commit mới → tự dựng lại kho từ `data/snapshot/` + `data/snapshot_delta/` trong vài chục giây. Tắt bằng `publish.auto_push: false` / `publish.live_push: false` trong `config/settings.yaml`. Bộ đẩy không push nếu máy đang có commit code chưa đẩy (tránh đẩy hộ việc đang làm dở); chạy tay: `python -m tools.publish_data`. Gói gốc `data/snapshot/` (~280 MB) chỉ cần xuất lại khi định nghĩa chỉ báo thay đổi.
 
@@ -255,7 +255,7 @@ Công thức đầy đủ (1)–(17) trên trang *Phương pháp & giới hạn*
 | Phần | Chỉ báo / mô hình | Cách tính | Vì sao chọn |
 |---|---|---|---|
 | Lan tỏa | Độ vênh **D** | r VN-Index − trung vị lợi suất cổ phiếu | Trung vị đại diện cổ phiếu điển hình, không bị mã lớn chi phối |
-| Dẫn dắt | Đóng góp **C**, **CR5**, ε | C = I(t−1)·w·r; CR5 = Σ\|C\| top 5 / Σ\|C\|; ε = ΔI − ΣC | Biết chính xác mã nào tạo ra bao nhiêu điểm; ε kiểm tra độ chính xác |
+| Dẫn dắt | Đóng góp **C**, **CR5**, ε | C = I(t−1)·w·r; CR5 = Σ\|C\| top 5 / Σ\|C\|; ε = ΔI − ΣC | Ước tính mỗi mã tạo ra bao nhiêu điểm (tỷ trọng xấp xỉ từ số cổ phiếu niêm yết); ε kiểm tra độ chính xác |
 | Dẫn dắt | HHI tỷ trọng | Σw², 1/HHI = số mã hiệu dụng | Kiểm soát việc tỷ trọng chỉ số tự phình to |
 | Khối ngoại | NF, nf, FPR, HHI, z60 | Mua − bán; NF / G; (mua+bán) / 2G với G = max(khớp + thỏa thuận, mua NN, bán NN) vì SSI gộp thỏa thuận vào số liệu khối ngoại; z theo 60 phiên trước | Chuẩn hóa để so sánh giữa mã và giữa phiên |
 | Khối ngoại | Chiều giá – ngoại | Dấu NF × dấu giá khi \|nf\| ≥ 5%, \|r\| ≥ 0,5% | Nhận diện khối ngoại đứng sau hay ngược chiều giá |
@@ -264,7 +264,7 @@ Công thức đầy đủ (1)–(17) trên trang *Phương pháp & giới hạn*
 | Kỹ thuật | MA20/50/200, Dow, RSI(14), MACD(12,26,9), khối lượng xác nhận | Chuẩn kỹ thuật phổ biến | Mô tả xu hướng, động lượng, độ tin cậy của biến động giá |
 | Biên dao động | EWMA hiệu chỉnh đuôi dày | σ EWMA λ = 0,94; biên I·exp(±k·σ·√h), k = phân vị sai số quá khứ | Biên có bao phủ thực tế kiểm chứng được |
 | Watchlist | ERᴹ, β Dimson | r − trung vị thị trường; hồi quy có trễ ±1 | β Dimson khắc phục giao dịch không đồng bộ |
-| Cảnh báo | 8 quy tắc ngưỡng | Ngưỡng từ phân vị lịch sử (CR5, D), \|z\| ≥ 2, room ≥ 95%… | Ngưỡng có cơ sở thống kê, không đặt tùy ý |
+| Cảnh báo | 9 quy tắc ngưỡng | Ngưỡng từ phân vị lịch sử (CR5, D), \|z\| ≥ 2, room ≥ 95%, \|r VN-Index\| ≥ 2,5% (= phân vị 95, ~1 phiên/20); tối đa 2 cảnh báo thị trường + 2 cảnh báo watchlist mỗi ngày (hạn mức riêng) | Ngưỡng có cơ sở thống kê, không đặt tùy ý |
 
 **Không nhìn trước**: phân vị, z-score, biên EWMA và backtest chỉ dùng dữ liệu tới phiên t−1. Khuyến nghị chỉ ở **cấp thị trường**, suy ra từ bảng trạng thái chỉ báo theo quy tắc cố định – không chọn cổ phiếu, không định giá doanh nghiệp.
 
@@ -283,7 +283,7 @@ Công thức đầy đủ (1)–(17) trên trang *Phương pháp & giới hạn*
 | | Bot Telegram | Giới thiệu bot, luồng hoạt động, tin mẫu dựng từ dữ liệu thật, cơ chế cảnh báo, gửi thử |
 | **Bối cảnh & hệ thống** | Sự kiện nâng hạng FTSE | Bối cảnh của đề tài: tab *Tổng quan sự kiện* · *Biến động quanh các mốc* (CAAR/CAFF) · *So với nhóm đối chứng* (DiD) · *Bảng kiểm định* |
 | | Kiểm chứng & dữ liệu | Backtest cảnh báo và biên dao động, chất lượng dữ liệu, luồng WebSocket đã ghi, kết nối SSI |
-| | Phương pháp & giới hạn | Công thức (1)–(17), tham số từ `settings.yaml`, kết quả kiểm định, giới hạn |
+| | Phương pháp & giới hạn | Giới thiệu sản phẩm · hệ thống vận hành (5 bước, độ mới dữ liệu) · 8 công thức cốt lõi · 5 giới hạn chính; công thức (9)–(17), tham số `settings.yaml`, kiểm định, độ vững, kiểm thử, mã kế thừa thu gọn trong mục mở rộng |
 
 **Đáp ứng yêu cầu giao diện của đề:** tên sản phẩm, mục tiêu và người dùng ở đầu mỗi trang · **thanh trạng thái** gồm giờ cập nhật, nguồn, trạng thái kết nối SSI, độ đầy đủ, nhãn TRỰC TIẾP / ĐÓNG CỬA TẠM TÍNH · nhiều chỉ số tổng hợp (D, CR5, NF, HHI…) · biểu đồ nến, thác nước, bản đồ nhiệt, phân phối, chuỗi thời gian, bảng xếp hạng · bộ chọn phiên, mã, kỳ, nhóm · khu vực phân tích, cảnh báo, giải thích · trang phương pháp và giới hạn · trạng thái không có dữ liệu / mất kết nối / lỗi API được hiển thị rõ, mỗi khối lỗi độc lập không làm treo trang.
 
@@ -301,7 +301,9 @@ Bố cục: bìa + kết luận phiên · mục lục + tóm tắt điều hành
 | Tra cứu bằng nút | Menu: Thị trường, Dẫn dắt, Khối ngoại, Triển vọng, Chẩn đoán phiên, Watchlist, PDF, Cảnh báo; gõ mã (vd. `FPT`) ra thẻ phân tích; `/intra FPT` biểu đồ trong phiên |
 | Cảnh báo tự động | Quét 2 phút/lần trong phiên: VN-Index vượt ±1%/±2%, biến động 15 phút, vượt biên EWMA 95%, cắt MA50, khối ngoại vượt 2σ, độ rộng lệch ≥ 4 lần; mã watchlist vượt ngưỡng %, trần/sàn, khối lượng đột biến, phá đỉnh/đáy 20 phiên. Độ nhạy Thấp/Vừa/Cao (`/alerts`), nút "Cơ chế cảnh báo" giải thích ngưỡng |
 | Bản tin | 11:35 giữa phiên, 15:15 cuối phiên kèm PDF, tín hiệu xu hướng sau phiên |
-| An toàn | Chỉ trả lời `TELEGRAM_CHAT_IDS`; mỗi tín hiệu tối đa 1 lần/ngày; chặn bấm lặp |
+| Dùng thử (chế độ khách) | Mở https://t.me/FTSERadar_bot → **Start**: xem mọi bản tin, thẻ mã, chẩn đoán, PDF; tự bật cảnh báo bằng `/alerts`. Khách không sửa danh mục chung, không gọi SSI trực tiếp (nến 1 phút), tối đa 30 lệnh/10 phút |
+| An toàn | Quản trị viên = `TELEGRAM_CHAT_IDS`; token chỉ trong `.env`; mỗi tín hiệu tối đa 1 lần/ngày; chặn bấm lặp; chỉ một tiến trình bot |
+| Vận hành | Bot chạy trên máy tác giả (Task Scheduler "FTSE Flow Radar - Bot": khi đăng nhập + 08:30, tự khởi động lại khi lỗi) – máy tắt thì bot không trả lời; web công khai vẫn xem được số liệu gần nhất |
 
 ---
 
@@ -330,6 +332,8 @@ Bố cục: bìa + kết luận phiên · mục lục + tóm tắt điều hành
 - Tôn trọng giới hạn tần suất SSI; dữ liệu thời gian thực qua WebSocket.
 - Mọi nhận định là mô tả thống kê; khuyến nghị chỉ ở cấp thị trường, kèm lời nhắc **không phải khuyến nghị đầu tư**.
 - Không nên dùng sản phẩm để: ra quyết định mua/bán từng mã, giao dịch tần suất cao, hay coi tương quan là quan hệ nhân quả.
+- Dữ liệu thị trường thuộc SSI: kho công khai chỉ dùng cho mục đích học thuật, ghi rõ nguồn; trước khi phân phối rộng hơn cần đối chiếu điều khoản sử dụng dữ liệu của SSI FastConnect.
+- Token Telegram từng nằm trong lịch sử commit cũ (14/11, 19/11) phải được thu hồi bằng BotFather `/revoke` (tên bot và đường dẫn giữ nguyên); token mới chỉ đặt trong `.env`.
 
 ---
 
@@ -340,6 +344,8 @@ Bố cục: bìa + kết luận phiên · mục lục + tóm tắt điều hành
 - Tương quan cùng phiên không phải nhân quả; nghiên cứu sự kiện mẫu nhỏ (27 mã), giai đoạn sau hiệu lực FTSE còn ngắn và trùng các biến động vĩ mô.
 - Nhóm FTSE có vốn hóa lớn hơn nhóm đối chứng (kiểm tra cân bằng chưa đạt hoàn toàn).
 - Chỉ báo kỹ thuật mô tả trạng thái, không dự báo hướng đi.
+- Khối ngoại trong phiên: luồng chỉ gửi tin khi mã có giao dịch khối ngoại, nên khi bộ ghi bật sau 09:00 số khối ngoại tạm tính chỉ là **một phần** (thanh trạng thái ghi rõ giờ bật và số mã có số liệu); số đầy đủ có khi SSI công bố số cuối ngày.
+- Bản công khai cập nhật qua GitHub (≥ 2 phút/lần trong phiên, chỉ đẩy khi dữ liệu đổi; lần đẩy lỗi được gửi bù ở lần sau) – lịch sử git lớn dần; về lâu dài nên chuyển phần dữ liệu cập nhật sang kho lưu trữ đám mây.
 - Phiên tạm tính từ WebSocket chỉ đầy đủ khi bộ ghi chạy từ đầu phiên; máy tắt trong giờ giao dịch thì mất phần luồng đó (bản REST chính thức vẫn được tải sau).
 - SSI FastConnect không cung cấp định giá (P/E, P/B) hay số liệu vĩ mô nên hệ thống không dùng.
 - Số mã tăng/giảm có thể lệch vài mã so với SSI vì SSI đếm cả CCQ/ETF.
@@ -381,7 +387,7 @@ Bố cục: bìa + kết luận phiên · mục lục + tóm tắt điều hành
 | Web báo "Chưa có phiên tạm tính" trong giờ giao dịch | Chờ 1–2 phút; xem `logs/job_recorder.log`; kiểm tra khóa SSI trên trang Kiểm chứng & dữ liệu › Kết nối |
 | Dữ liệu chưa có phiên hôm nay sau giờ đóng cửa | SSI công bố số cuối ngày muộn; hệ thống tự tải khi có. Tải ngay: `python -m src.data.updater` |
 | SSI trả 401/403 | Khóa sai hoặc chưa được cấp quyền Market Data |
-| Bot không trả lời | Thêm chat_id vào `TELEGRAM_CHAT_IDS`; lỗi *Conflict* = đang có tiến trình bot khác dùng cùng token |
+| Bot không trả lời | Máy tác giả phải đang chạy bot (`python -m src.bot.bot` hoặc tác vụ "FTSE Flow Radar - Bot"); `telegram.guest_mode: true` để người lạ dùng được; lỗi *Conflict* = có tiến trình bot khác dùng cùng token |
 | "Đang có tiến trình cập nhật khác" | Một lần cập nhật đang chạy; khóa quá 3 giờ tự gỡ |
 | Closing Report không xuất | Trong phiên chỉ xuất được Market Snapshot; sau 15:00 chờ SSI công bố số đóng cửa. Lý do cụ thể hiện trên trang Báo cáo PDF |
 | Bản công khai không có số liệu trong phiên | Máy cá nhân phải đang chạy bộ ghi (`python run.py` hoặc Task Scheduler) và không có commit code chưa đẩy |

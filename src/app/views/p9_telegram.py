@@ -20,7 +20,7 @@ from src.common.config import get
 ALERT_TYPES = {"index_concentrated": "1 · Chỉ số do ít mã dẫn dắt", "high_divergence": "2 · Độ vênh cao",
                "foreign_market": "3 · Dòng vốn ngoại toàn sàn bất thường", "wl_foreign": "4 · Mã watchlist có dòng vốn bất thường",
                "wl_deviation": "5 · Mã watchlist lệch mạnh khỏi thị trường", "wl_leader": "6 · Mã watchlist trong nhóm dẫn dắt",
-               "wl_room": "7 · Room sắp cạn", "system_failover": "8 · Sự cố nguồn SSI (hệ thống)"}
+               "wl_room": "7 · Room sắp cạn", "system_failover": "8 · Sự cố nguồn SSI (hệ thống)", "index_big_move": "9 · VN-Index biến động mạnh (≥ P95)"}
 PREVIEWS = ["🏠 Menu chính", "📊 Thị trường", "🏁 Dẫn dắt", "🌏 Khối ngoại", "🔮 Triển vọng", "👁 Watchlist",
             "📈 Thẻ phân tích mã", "🧭 Chẩn đoán phiên", "🛰 Tình trạng dữ liệu", "📖 Ký hiệu", "❓ Hướng dẫn"]
 
@@ -85,8 +85,8 @@ FEATURES = [
                                           "watchlist vượt ngưỡng %, trần/sàn, khối lượng đột biến, phá đỉnh/đáy 20 phiên."),
     ("🗞", "Bản tin định kỳ", "11:35 bản tin giữa phiên + PDF Market Snapshot; 15:15 Chẩn đoán phiên + Closing Report; sau phiên tín "
                              "hiệu xu hướng cuối ngày (đổi trạng thái MA50, động lượng, dòng vốn ngoại; mã watchlist cắt MA20, đỉnh/đáy mới)."),
-    ("🛡", "An toàn & chống làm phiền", "Chỉ trả lời chat_id được phép (danh sách trống = không trả lời ai); mỗi tín hiệu gửi tối đa "
-                                       "1 lần/ngày; chặn bấm nút lặp; token đặt trong .env, không có trong mã nguồn."),
+    ("🛡", "An toàn & chống làm phiền", "Ai bấm Start cũng dùng được ở chế độ khách (chỉ xem, tự bật cảnh báo, tối đa 30 lệnh/10 phút); "
+                                       "chỉ quản trị viên sửa danh mục chung; mỗi tín hiệu gửi tối đa 1 lần/ngày; token đặt trong .env, không có trong mã nguồn."),
 ]
 
 
@@ -108,10 +108,10 @@ def _examples(date) -> list:
 def _intro(me, p) -> None:
     md('<div class="ffr-insight"><b>Bot Telegram là gì?</b> Phiên bản "bỏ túi" của FTSE Flow Radar: nhà đầu tư không cần mở web '
        'vẫn nhận được chẩn đoán phiên, cảnh báo biến động và báo cáo PDF ngay trên điện thoại. Bot đọc <b>cùng kho chỉ báo</b> với '
-       'web và PDF (dữ liệu SSI FastConnect V3), nên mọi con số trùng khớp giữa ba kênh. Token bot không nằm trong mã nguồn vì bảo '
-       'mật – người chấm có thể xem đầy đủ nội dung bot gửi qua các <b>tin mẫu dựng từ dữ liệu thật</b> bên dưới, hoặc tự tạo bot '
-       'qua @BotFather rồi điền <code>TELEGRAM_BOT_TOKEN</code>, <code>TELEGRAM_CHAT_IDS</code> vào .env và chạy '
-       '<code>python -m src.bot.bot</code>.</div>')
+       'web và PDF (dữ liệu SSI FastConnect V3), nên mọi con số trùng khớp giữa ba kênh. Người dùng thử chỉ cần mở bot và bấm '
+       '<b>Start</b> (chế độ khách, nút bên dưới) – không cần token. Token chỉ là khóa để chương trình của tác giả điều khiển '
+       'bot nên nằm trong <code>.env</code>, không có trong mã nguồn; nội dung bot gửi cũng xem được qua các <b>tin mẫu dựng '
+       'từ dữ liệu thật</b> bên dưới.</div>')
     cols = st.columns(4, gap="small")
     for col, (ico, t, d) in zip(cols, FEATURES):
         col.markdown(f'<div class="ffr-card" style="height:100%"><div style="font-size:26px">{ico}</div>'
@@ -137,10 +137,8 @@ def _intro(me, p) -> None:
         with col:
             st.markdown(f"**{title}** · phiên {d:%d/%m/%Y}")
             md(_phone(text, kb, me))
-    al = da.table("alert_log")
-    sent = al[(al["mode"] == "live") & (al["status"] == "sent")].sort_values("ts", ascending=False) if not al.empty else al
     from src.bot import monitor
-    md(f'<div style="height:10px"></div>')
+    md('<div style="height:10px"></div>')
     c1, c2 = st.columns([1, 1.2], gap="large")
     with c1:
         st.markdown("**🔔 Ví dụ cảnh báo tự động** (đúng định dạng bot gửi khi mã watchlist thủng đáy 20 phiên)")
@@ -154,12 +152,41 @@ def _intro(me, p) -> None:
         md(_phone(txt, kb, me))
 
 
+def _username() -> str:
+    """Tên bot công khai (không phải token): settings.yaml telegram.bot_username, hoặc hỏi Telegram khi có token."""
+    return (get("telegram.bot_username", "") or (_me() or {}).get("username") or "").lstrip("@")
+
+
+def try_bot_block() -> None:
+    """Khối 'Dùng thử bot' – hiện ở mọi nơi, là nội dung chính của trang trên bản công khai."""
+    u = _username()
+    section("Dùng thử bot", "Không cần token hay cấu hình – chỉ cần tài khoản Telegram")
+    c1, c2 = st.columns([1, 2.2], vertical_alignment="center")
+    with c1:
+        if u:
+            st.link_button(f"Mở @{u} trên Telegram", f"https://t.me/{u}", type="primary", width="stretch",
+                           icon=":material/send:")
+        else:
+            st.caption("Chưa khai báo telegram.bot_username trong config/settings.yaml.")
+    with c2:
+        md("<div class='ffr-card'>Bấm <b>Start</b> là dùng được ngay ở <b>chế độ khách</b>: bản tin thị trường, dẫn dắt, "
+           "khối ngoại, chẩn đoán phiên, thẻ phân tích mã (gõ thẳng mã, ví dụ <code>FPT</code>), biểu đồ và báo cáo PDF. "
+           "Muốn nhận cảnh báo tự động thì vào <b>/alerts → Bật</b>. Khách không sửa được danh mục chung và bị giới hạn "
+           "30 lệnh/10 phút. Bot chạy trên máy của tác giả (cùng bộ ghi SSI) nên chỉ trả lời khi máy đó đang bật.</div>")
+
+
 def render() -> None:
     header("Bot Telegram", "Radar trong túi: chẩn đoán phiên, cảnh báo tự động 2 phút/lần, bản tin 11:35 & 15:15, tra cứu mã bằng nút bấm",
-           pills=["@" + ((_me() or {}).get("username") or "chưa cấu hình")])
+           pills=["@" + (_username() or "chưa cấu hình")])
     status_bar.render()
     p = pal()
-    _intro(_me(), p)
+    from src.common.config import public_mode
+    pub = public_mode()
+    _intro(None if pub else _me(), p)
+    try_bot_block()
+    if pub:                     # bản công khai không có token (.env không lên GitHub): không hiện trạng thái máy/nút gửi
+        _public_rest()
+        return
     section("Trạng thái bot trên máy này", "Chỉ có khi đã cấu hình token trong .env và chạy python -m src.bot.bot")
     me, proc = _me(), runtime.bot_process()
     al = da.table("alert_log")
@@ -240,6 +267,32 @@ def render() -> None:
         st.toast(f"Đã gửi {n} cảnh báo" if n else "Không có cảnh báo mới (hoặc bị chặn trùng/giới hạn)", icon="🚨")
         da.clear_cache()
 
+    _commands_and_alerts(live)
+
+
+def _public_rest() -> None:
+    """Bản công khai: xem trước tin nhắn (không có nút gửi) + danh sách lệnh + cấu hình cảnh báo."""
+    section("Xem trước tin nhắn", "Đúng nội dung và nút bấm bot gửi · dựng từ cùng kho chỉ báo với PDF và giao diện")
+    sess = da.sessions()
+    left, right = st.columns([1, 1.25], gap="large")
+    with left:
+        kind = st.radio("Loại tin", PREVIEWS, key="tg_kind")
+        date = st.selectbox("Phiên", sess[::-1][:60], format_func=lambda d: f"Phiên {d:%d/%m/%Y}", key="tg_date")
+        sym = "FPT"
+        if kind == "📈 Thẻ phân tích mã":
+            syms = da.symbols()
+            sym = st.selectbox("Mã", syms, index=syms.index("FPT") if "FPT" in syms else 0, key="tg_sym")
+        try:
+            text, kb = _message(kind, date, sym, "Cân bằng")
+        except Exception as exc:  # noqa: BLE001
+            text, kb = f"⚠️ Không dựng được tin: {esc(type(exc).__name__)}: {esc(exc)}", M.BACK
+    with right:
+        md(_phone(text, kb, {"username": _username(), "first_name": "FTSE Flow Radar"}))
+    al = da.table("alert_log")
+    _commands_and_alerts(al[al["mode"] == "live"] if not al.empty else al)
+
+
+def _commands_and_alerts(live) -> None:
     # ── lệnh ──────────────────────────────────────────────────────────────────
     from src.bot.bot import COMMANDS
     section("Lệnh trong thanh Menu", "Bấm nút Menu cạnh ô chat để chọn · hoặc gõ thẳng mã cổ phiếu (vd. FPT) để ra thẻ phân tích")

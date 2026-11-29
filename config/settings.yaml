@@ -123,8 +123,11 @@ alerts:
   wl_top_n: 5                 # quy tắc 6
   room_used_min: 0.95         # quy tắc 7
   stale_minutes: 5            # quy tắc 8
+  vni_move_pct: 2.5           # quy tắc 9: |% thay đổi VN-Index| ≥ 2,5% = phân vị 95 của |r| (2,48% trên 250 phiên,
+                              #            2,46% trên 500 phiên, 2,48% trên 2.722 phiên) → khoảng 1 phiên / 20 phiên
   cooldown_min: 30
-  max_market_per_day: 1      # ~1 cảnh báo thị trường mỗi ngày (ưu tiên mức cao) – tránh gây nhiễu cho người dùng bận rộn
+  max_market_per_day: 2      # cảnh báo THỊ TRƯỜNG (quy tắc 1, 2, 3, 9) tối đa mỗi ngày – ưu tiên mức cao
+  max_watch_per_day: 2       # cảnh báo WATCHLIST (quy tắc 4–7) tối đa mỗi ngày – hạn mức riêng, không chiếm suất của thị trường
   priority: {high: 1, medium: 2, low: 3, system: 0}
   backtest_sessions: 60
 
@@ -185,3 +188,10 @@ publish:
   auto_push: true            # sau khi chốt số liệu cuối ngày: đẩy data/snapshot_delta
   live_push: true            # trong phiên: đẩy số liệu tạm tính của hôm nay (data/live_snapshot) để bản công khai cập nhật theo phút
   live_push_sec: 120         # khoảng cách tối thiểu giữa hai lần đẩy (giây)
+
+# ── Bot Telegram ──────────────────────────────────────────────────────────────
+telegram:
+  bot_username: "FTSERadar_bot"            # tên bot KHÔNG có @ (vd. ftse_flow_radar_bot) → web hiện nút "Mở bot trên Telegram"; link t.me công khai là bình thường
+  guest_mode: true            # ai bấm Start cũng xem được bản tin/thẻ mã/PDF và tự bật cảnh báo; quản trị viên = TELEGRAM_CHAT_IDS
+  guest_rate_max: 30          # khách: tối đa 30 lệnh …
+  guest_rate_window_sec: 600  # … trong 10 phút (chống spam); khách không sửa danh mục chung, không gọi SSI trực tiếp

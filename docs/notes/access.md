@@ -7,6 +7,6 @@
 | Phiên bản API của khóa (FastConnect v2 / v3) | … |
 | Yêu cầu đăng ký IP cố định? IP đã đăng ký | … |
 | Có quyền dữ liệu lịch sử khối ngoại (DailyStockPrice: ForeignBuyValTotal…)? | … |
-| Tài khoản NEO API đã được cấp quyền WebSocket? | … |
+| Tài khoản SSI FastConnect Data đã có quyền Streaming (WebSocket V3)? | … |
 
 Không dán khóa, token, mật khẩu vào tệp này.

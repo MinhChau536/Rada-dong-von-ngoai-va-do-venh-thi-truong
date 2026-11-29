@@ -58,7 +58,35 @@ def bot_process() -> Optional[Dict]:
         info = json.loads(PID_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return info if pid_alive(int(info.get("pid", 0))) else None
+    pid = int(info.get("pid", 0))
+    if not pid_alive(pid):
+        return None
+    exe = _exe_name(pid)
+    # Windows cấp lại số PID: tệp PID cũ có thể trỏ tới tiến trình khác (vd. msedgewebview2.exe, 29/11/2026) → bot tưởng đang
+    # chạy và không khởi động. Chỉ tính là bot khi tiến trình là Python.
+    if exe is not None and not exe.lower().startswith("python"):
+        return None
+    return info
+
+
+def _exe_name(pid: int) -> Optional[str]:
+    """Tên tệp chạy của tiến trình (Windows, chỉ đọc); None nếu không xác định được."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, pid)              # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return None
+        buf = ctypes.create_unicode_buffer(1024)
+        n = wintypes.DWORD(1024)
+        ok = k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n))
+        k32.CloseHandle(h)
+        return os.path.basename(buf.value) if ok else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def get_me() -> Optional[Dict]:

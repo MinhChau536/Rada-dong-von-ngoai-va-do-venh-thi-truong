@@ -20,13 +20,12 @@ from src.finance.breadth import SESSION_TYPES
 from src.finance.domestic import ABSORB_LABELS
 
 
-@st.cache_data(ttl=60, show_spinner=False)
-
-def _ro() -> bool:
-    """Bản công khai: danh mục theo dõi chỉ xem (không cho khách sửa danh mục dùng chung)."""
+def _public() -> bool:
     from src.common.config import public_mode
     return public_mode()
 
+
+@st.cache_data(ttl=60, show_spinner=False)             # trước đây decorator gắn nhầm vào hàm chế độ chỉ xem
 def profiles(symbols: tuple, date) -> dict:
     d = pd.Timestamp(date)
     day = da.daily()
@@ -55,8 +54,8 @@ def manage(wl: List[str]) -> None:
         for i in range(0, len(wl), per):
             cols = st.columns(per)
             for c, s in zip(cols, wl[i:i + per]):
-                if c.button(f"✕  {s}", key=f"p5_del_{s}", width="stretch", help=f"Xóa {s} khỏi danh mục", disabled=_ro()):
-                    wi.remove(s)
+                if c.button(f"✕  {s}", key=f"p5_del_{s}", width="stretch", help=f"Xóa {s} khỏi danh mục", ):
+                    da.wl_remove(s)
                     st.toast(f"Đã xóa {s}")
                     _changed()
     else:
@@ -65,36 +64,37 @@ def manage(wl: List[str]) -> None:
     c1, c2, c3, c4 = st.columns([3, 1, 1, 1.2], vertical_alignment="bottom")
     new = c1.multiselect("Thêm mã", [s for s in da.symbols() if s not in wl], key=f"p5_add_many_{ver}",
                          placeholder="Chọn một hoặc nhiều mã HOSE…")
-    if c2.button("➕ Thêm", width="stretch", disabled=not new or _ro(), key="p5_add_btn"):
+    if c2.button("➕ Thêm", width="stretch", disabled=not new, key="p5_add_btn"):
         room = mx - len(wl)
         for s in new[:max(room, 0)]:
-            wi.add(s, "người dùng thêm")
+            da.wl_add(s, "người dùng thêm")
         if len(new) > room:
             st.warning(f"Tối đa {mx} mã – chỉ thêm {max(room, 0)} mã đầu.")
         st.session_state["p5_form_ver"] = ver + 1
         _changed()
     confirm = c4.checkbox("Xác nhận xóa hết", key=f"p5_confirm_clear_{ver}")
-    if c3.button("🗑 Xóa hết", width="stretch", disabled=not (wl and confirm) or _ro(), key="p5_clear_btn"):
-        wi.clear()
+    if c3.button("🗑 Xóa hết", width="stretch", disabled=not (wl and confirm), key="p5_clear_btn"):
+        da.wl_clear()
         st.session_state["p5_form_ver"] = ver + 1
         _changed()
     sel = st.session_state.get("selected_symbol")
     if sel and sel not in wl:
         a, b, c = st.columns([4, 1.2, 1.2], vertical_alignment="center")
         a.info(f"Đang xem tạm **{sel}** (mở từ ô tra cứu / trang Tổng quan) – chưa thuộc danh mục.")
-        if b.button(f"➕ Thêm {sel}", width="stretch", key="p5_add_sel", disabled=_ro()):
-            wi.add(sel, "người dùng thêm")
+        if b.button(f"➕ Thêm {sel}", width="stretch", key="p5_add_sel"):
+            da.wl_add(sel, "người dùng thêm")
             _changed()
         if c.button("✕ Bỏ xem tạm", width="stretch", key="p5_drop_sel"):
             st.session_state.pop("selected_symbol", None)
             st.rerun()
-    st.caption("Danh mục lưu trong DuckDB (bảng watchlist) – giữ nguyên sau khi tải lại trang và dùng chung với bot Telegram. "
+    st.caption("Bản công khai: đây là danh mục RIÊNG của bạn trong phiên trình duyệt này – thêm/xóa thoải mái, không ảnh hưởng "
+               "người khác hay bot; tải lại trang sẽ về danh mục mặc định. Không đọc tài khoản giao dịch." if _public() else
+               "Danh mục lưu trong DuckDB (bảng watchlist) – giữ nguyên sau khi tải lại trang và dùng chung với bot Telegram. "
                "Không đọc tài khoản giao dịch.")
 
 
 @safe_block("bảng hồ sơ")
 def profile_table(pf: pd.DataFrame) -> None:
-    p = pal()
     rows = []
     for r in pf.itertuples():
         if not r.has_data:
@@ -142,7 +142,6 @@ def company_info(symbol: str, date) -> dict:
 
 def company_card(ci: dict) -> None:
     """Khối đầu tab mã: tên, ngành, niêm yết, vốn hóa, cổ phiếu niêm yết, room ngoại, thanh khoản."""
-    p = pal()
     if "close" not in ci:
         empty(no_data_reason(None, ci["symbol"]))
         return
@@ -200,10 +199,12 @@ def overview_tab(syms, wl, data, date) -> None:
         for code, name in (("VNINDEX", "VN-Index"), ("VN30", "VN30")):
             h = da.index_hist(code).set_index("trade_date")["value"]
             series[name] = h[(h.index >= d0) & (h.index <= date)]
-        for s in syms[:4]:
+        for s in syms[:8]:                         # trước đây chỉ 4 mã đầu → mã thứ 5 trở đi bị bỏ không báo
             h = da.stock_hist(s).set_index("trade_date")["close"]
             series[s] = h[(h.index >= d0) & (h.index <= date)]
-        plot(charts.line_comparison(series, p), "p5_perf")
+        plot(charts.line_comparison(series, p, benchmarks=("VN-Index", "VN30")), "p5_perf")
+        if len(syms) > 8:
+            st.caption(f"Biểu đồ vẽ 8 mã đầu danh mục (tổng {len(syms)} mã) để còn đọc được; xem từng mã ở tab riêng.")
     with c2:
         section("Phản ứng theo loại phiên", "Lợi suất VƯỢT TRỘI so với trung vị thị trường (ERᴹ, điểm %) – RQ4")
         rx = data["reaction"]
@@ -321,7 +322,7 @@ def render() -> None:
     status_bar.render()
     st.markdown(WL_CSS, unsafe_allow_html=True)
     wi.ensure_default()
-    wl = wi.get_watchlist()
+    wl = da.watchlist()
     manage(wl)
     sess = da.sessions()
     date = st.selectbox("Phiên", sess[::-1], format_func=lambda d: f"Phiên {d:%d/%m/%Y}", key="p5_date")

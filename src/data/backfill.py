@@ -158,6 +158,7 @@ def stocks(c: SSIClient, start: date, end: date, symbols: Optional[List[str]] = 
         if not syms:
             raise RuntimeError("Không xác định được danh sách mã HOSE – kiểm tra masterdata / securitiesByBoard")
         n_chunk, failed = 0, []
+        loaded_max: Optional[date] = None             # phiên muộn nhất SSI THỰC SỰ trả về trong khúc này
         batch = 40
         for i in range(0, len(syms), batch):
             part = syms[i:i + batch]
@@ -180,14 +181,18 @@ def stocks(c: SSIClient, start: date, end: date, symbols: Optional[List[str]] = 
                 df = pd.concat(frames, ignore_index=True)
                 db.upsert("raw_daily_stock", df)
                 n_chunk += len(df)
+                dmax = pd.to_datetime(df["trade_date"]).max().date()
+                loaded_max = dmax if loaded_max is None else max(loaded_max, dmax)
         n += n_chunk
         log.info("securitiesSummary %s→%s: %d mã HOSE, %d dòng%s", cs, ce, len(syms), n_chunk,
                  f", {len(failed)} mã lỗi" if failed else "")
         if failed:
             log.warning("%d mã lỗi (tải lại ở lần chạy sau, không ghi điểm dừng): %s", len(failed), ", ".join(failed[:20]))
             return n
-        if use_checkpoint:
-            db.set_checkpoint(JOB, ce.strftime("%Y-%m-%d"))
+        # điểm dừng = phiên muộn nhất có số liệu, KHÔNG phải ngày cuối của khúc: trước đây SSI công bố muộn (trả rỗng)
+        # vẫn đẩy điểm dừng qua phiên đó → phiên bị bỏ vĩnh viễn (24/11/2026)
+        if use_checkpoint and loaded_max is not None:
+            db.set_checkpoint(JOB, min(ce, loaded_max).strftime("%Y-%m-%d"))
     return n
 
 
@@ -199,6 +204,7 @@ def indexes(c: SSIClient, start: date, end: date, use_checkpoint: bool = True) -
     if start > end:
         return 0
     n, ok = 0, True
+    got: Dict[str, Optional[date]] = {}                   # phiên muộn nhất có số liệu theo từng chỉ số
     for code in get("history.index_codes", ["VNINDEX", "VN30", "HNXINDEX", "UPCOMINDEX"]):
         bars = {}
         for b in c.ohlc(code, "1d", start, end):                     # nến ngày → biết luôn các phiên giao dịch
@@ -221,9 +227,11 @@ def indexes(c: SSIClient, start: date, end: date, use_checkpoint: bool = True) -
         if recs:
             db.upsert("raw_daily_index", pd.DataFrame(recs))
             n += len(recs)
+        got[code] = max((r["trade_date"] for r in recs), default=None)
         log.info("indexSummary %s %s→%s: %d phiên", code, start, end, len(recs))
-    if ok and use_checkpoint:
-        db.set_checkpoint(JOB_INDEX, end.strftime("%Y-%m-%d"))
+    last = [d for d in got.values() if d is not None]
+    if ok and use_checkpoint and last:
+        db.set_checkpoint(JOB_INDEX, min(end, min(last)).strftime("%Y-%m-%d"))   # chỉ số chậm nhất quyết định
     return n
 
 

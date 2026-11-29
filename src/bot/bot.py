@@ -7,7 +7,10 @@ Bot Telegram (bước B10.1–B10.2) – python-telegram-bot, giao diện nút b
 • Gõ thẳng mã (vd. FPT) → thẻ phân tích + nút Biểu đồ / Theo dõi.
 • Lệnh: /menu /market /leaders /foreign /outlook /stock <mã> /chart <mã> /watch /add <mã> /remove <mã>
   /diag /report /status /help.
-• Chỉ phản hồi chat_id trong TELEGRAM_CHAT_IDS. Mọi tin kết thúc bằng câu miễn trừ. Không có chức năng đặt lệnh.
+• Quản trị viên = chat_id trong TELEGRAM_CHAT_IDS: dùng mọi chức năng. Chế độ khách (telegram.guest_mode, mặc định bật):
+  ai bấm Start cũng xem được bản tin, thẻ mã, chẩn đoán, PDF và tự bật/tắt cảnh báo cho chính mình; khách KHÔNG sửa được
+  danh mục chung, KHÔNG gọi SSI trực tiếp (nến 1 phút) và bị giới hạn tần suất. Mọi tin kết thúc bằng câu miễn trừ.
+  Không có chức năng đặt lệnh.
 """
 from __future__ import annotations
 
@@ -59,7 +62,15 @@ def main() -> None:
     if not token():
         print("Thiếu TELEGRAM_BOT_TOKEN trong .env (tạo bot qua @BotFather).")
         sys.exit(1)
-    allowed = set(chat_ids())
+    from src.bot import runtime as _rt
+    if _rt.bot_process():                                 # Task Scheduler + chạy tay: chỉ một bản bot (tránh Conflict)
+        print("Bot đã đang chạy trên máy này – thoát.")
+        return
+    allowed = set(chat_ids())                              # quản trị viên
+    guest_mode = bool(get("telegram.guest_mode", True))
+    g_max, g_win = int(get("telegram.guest_rate_max", 30)), float(get("telegram.guest_rate_window_sec", 600))
+    guest_hits: Dict[str, list] = {}
+    ADMIN_ONLY = {"add", "rm", "remove", "intra"}           # sửa danh mục chung · gọi SSI REST ngay lúc bấm
 
     def kb(rows) -> Optional[InlineKeyboardMarkup]:
         return InlineKeyboardMarkup([[InlineKeyboardButton(t, callback_data=c[:64]) for t, c in r] for r in rows if r]) if rows else None
@@ -86,9 +97,24 @@ def main() -> None:
     def guard(fn):
         async def wrap(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             cid = str(update.effective_chat.id)
-            if cid not in allowed:                      # danh sách trống → từ chối TẤT CẢ (không mở bot cho người lạ)
+            is_admin = cid in allowed
+            if not is_admin and not guest_mode:          # tắt chế độ khách → chỉ quản trị viên
                 log.warning("Từ chối chat_id không đăng ký")
                 return
+            if not is_admin:
+                from src.bot import monitor
+                if not monitor.known(cid):                # khách mới: cảnh báo tự động TẮT cho tới khi tự bật
+                    monitor.set_pref(cid, on=False)
+                now_s = time.monotonic()
+                hits = [t for t in guest_hits.get(cid, []) if now_s - t < g_win]
+                if len(hits) >= g_max:
+                    if update.callback_query is not None:
+                        await update.callback_query.answer("Bạn thao tác quá nhanh – thử lại sau ít phút.", show_alert=False)
+                    return
+                guest_hits[cid] = hits + [now_s]
+                ctx.user_data["guest"] = True
+            else:
+                ctx.user_data["guest"] = False
             if update.callback_query is not None:
                 await update.callback_query.answer()
             try:
@@ -103,6 +129,15 @@ def main() -> None:
 
     # ── trang nội dung (dùng chung cho lệnh và nút) ───────────────────────────
     async def page(update: Update, name: str, arg: str = "", edit: bool = False):
+        if name in ADMIN_ONLY and str(update.effective_chat.id) not in allowed:
+            msg = ("Chế độ khách chỉ xem: danh mục theo dõi chung do quản trị viên quản lý. Bạn vẫn xem được thẻ phân tích "
+                   "của mọi mã – gõ mã, ví dụ <code>FPT</code>." if name != "intra" else
+                   "Nến 1 phút gọi SSI trực tiếp nên chỉ dành cho quản trị viên. Xem biểu đồ ngày bên dưới.")
+            sym = (arg or "").upper()
+            rows = [[("📈 Thẻ phân tích", f"stock:{sym}"), ("📊 Biểu đồ ngày", f"chart:{sym}")], [("🏠 Menu", "menu")]] if sym \
+                else [[("🏠 Menu", "menu")]]
+            await send(update, msg, rows, edit)
+            return
         if name == "menu":
             await send(update, M.menu_text(), M.MENU, edit)
         elif name == "help":
@@ -248,7 +283,8 @@ def main() -> None:
             try:
                 from src.data import autoupdate as _au
                 await asyncio.to_thread(_au.start_recorder_if_session)   # bộ ghi WebSocket chết giữa phiên → bật lại
-                for cids, text, rows in await asyncio.to_thread(monitor.scan, sorted(allowed)):
+                targets = sorted(allowed) + (monitor.guest_subscribers(sorted(allowed)) if guest_mode else [])
+                for cids, text, rows in await asyncio.to_thread(monitor.scan, targets):
                     for cid in cids:
                         try:
                             await app.bot.send_message(cid, _disc(text)[:4090], parse_mode=ParseMode.HTML,
@@ -270,9 +306,9 @@ def main() -> None:
         await app.bot.set_my_commands([BotCommand(c, d) for c, d in COMMANDS])
         await app.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
         log.info("Đã đăng ký %d lệnh vào thanh Menu", len(COMMANDS))
-        if allowed:
+        if allowed or guest_mode:
             app.create_task(monitor_loop(app))
-            log.info("Đã bật cảnh báo tự động cho %d chat", len(allowed))
+            log.info("Đã bật cảnh báo tự động (%d quản trị viên, chế độ khách %s)", len(allowed), "bật" if guest_mode else "tắt")
 
     app = Application.builder().token(token()).post_init(post_init).build()
     app.add_handler(CommandHandler("start", cmd("start")))
@@ -280,9 +316,9 @@ def main() -> None:
         app.add_handler(CommandHandler(name, cmd(name, need_arg=name in ("stock", "add", "remove", "intra", "sector"))))
     app.add_handler(CallbackQueryHandler(on_button))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
-    if not allowed:
-        log.warning("TELEGRAM_CHAT_IDS trống – bot sẽ từ chối mọi tin nhắn cho tới khi khai báo chat_id")
-        print("⚠️  TELEGRAM_CHAT_IDS trống: bot từ chối mọi người. Thêm chat_id của bạn vào .env.")
+    if not allowed and not guest_mode:
+        log.warning("TELEGRAM_CHAT_IDS trống và tắt chế độ khách – bot sẽ từ chối mọi tin nhắn")
+        print("⚠️  TELEGRAM_CHAT_IDS trống và guest_mode tắt: bot từ chối mọi người.")
     log.info("Bot Telegram đang chạy (%d chat_id được phép)", len(allowed))
     print("🤖 FTSE Flow Radar bot đang chạy – Ctrl+C để dừng")
     from src.bot import runtime

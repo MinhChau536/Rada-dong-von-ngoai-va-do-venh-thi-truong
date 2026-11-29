@@ -68,7 +68,11 @@ def render(session_date=None, show_session: bool = True) -> None:
                      + (f'<span class="ffr-pill" style="border-color:#D97706;color:#F59E0B" title="Luồng WebSocket chỉ gửi số liệu '
                         f'khối ngoại của một mã khi mã đó có giao dịch khối ngoại sau lúc bộ ghi bật; mã chưa có tin tính là 0 '
                         f'cho đến khi có tin hoặc đến số liệu cuối ngày">Khối ngoại tạm tính: {nr}/{ns} mã có số liệu</span>'
-                        if ns and nr < 0.9 * ns else ""))
+                        if ns and not bool(li.get("foreign_full", nr >= 0.9 * ns)) else ""))
+        since = str(li.get("stream_since") or "")[11:16]
+        if since and not bool(li.get("foreign_full", True)):
+            comp_pill = comp_pill.replace("mã có số liệu</span>", f"mã có số liệu · bộ ghi bật lúc {since}, "
+                                          "khối ngoại trước giờ đó chưa được tính</span>")
     elif sdate is not None and "SSI-WS" in da.session_sources(sdate):
         live_pill = ('<span class="ffr-pill" style="border-color:#D97706;color:#F59E0B"><b>● ĐÓNG CỬA TẠM TÍNH</b>&nbsp;'
                      'giá chốt ATC từ luồng WebSocket SSI · tự thay bằng số liệu REST chính thức khi SSI công bố</span>')

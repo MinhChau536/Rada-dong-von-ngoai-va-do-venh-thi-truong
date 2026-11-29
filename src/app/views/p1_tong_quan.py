@@ -17,7 +17,6 @@ import pandas as pd
 import streamlit as st
 
 from src.analytics.health import market_health, period_returns
-from src.analytics.watchlist_impact import get_watchlist
 from src.app import data_access as da
 from src.app.components import about, charts, status_bar
 from src.app.components import widgets as W
@@ -104,7 +103,7 @@ def render_trend_quality(data: Dict) -> None:
 @safe_block("danh mục theo dõi")
 def render_watchlist_strip(data: Dict) -> None:
     p = pal()
-    wl = get_watchlist()
+    wl = da.watchlist()
     s = data["stock"].set_index("symbol")
     cols = st.columns(min(5, max(1, len(wl))))
     for i, sym in enumerate(wl[:10]):
@@ -177,7 +176,7 @@ def render_breadth(data: Dict) -> None:
     p = pal()
     s = data["stock"]
     baskets = {"★ HOSE toàn sàn": None, "VN30": da.universe("VN30"), "Nhóm FTSE": da.universe("FTSE"),
-               "Nhóm đối chứng": da.universe("CONTROL"), "Watchlist": get_watchlist()}
+               "Nhóm đối chứng": da.universe("CONTROL"), "Watchlist": da.watchlist()}
     name = st.selectbox("Rổ", list(baskets), key="p1_basket", label_visibility="collapsed",
                         format_func=lambda n: f"{n} · {len(s) if baskets[n] is None else len(baskets[n])} mã")
     sub = s if baskets[name] is None else s[s["symbol"].isin(baskets[name])]
@@ -272,7 +271,7 @@ def render_movers(data: Dict) -> None:
 @safe_block("so sánh hiệu suất")
 def render_performance(data: Dict) -> None:
     p, d = pal(), data["date"]
-    wl = get_watchlist()
+    wl = da.watchlist()
     target = st.session_state.get("selected_symbol") or (wl[0] if wl else "FPT")
     series, rows = {}, {}
     for code, name in INDEX_ORDER:

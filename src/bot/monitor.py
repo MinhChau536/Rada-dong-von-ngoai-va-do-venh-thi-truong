@@ -75,6 +75,16 @@ def set_pref(chat_id: str, **kw) -> Dict:
     return cur
 
 
+def known(chat_id: str) -> bool:
+    return str(chat_id) in _load().get("chats", {})
+
+
+def guest_subscribers(admins: List[str]) -> List[str]:
+    """Khách (không thuộc TELEGRAM_CHAT_IDS) đã TỰ bật cảnh báo tự động."""
+    adm = {str(a) for a in admins}
+    return sorted(c for c, p in _load().get("chats", {}).items() if c not in adm and p.get("on") is True)
+
+
 def status() -> Dict:
     s = _load().get("state", {})
     return {"last_scan": s.get("last_scan"), "sent_today": len(s.get("keys", [])) if s.get("date") == str(now_vn().date()) else 0,

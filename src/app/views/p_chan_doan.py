@@ -14,7 +14,6 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.analytics import diagnosis as dg
-from src.analytics.watchlist_impact import get_watchlist
 from src.app import data_access as da
 from src.app.components import charts, status_bar
 from src.app.components import widgets as W
@@ -117,7 +116,7 @@ def session_block(date) -> None:
          + (f"; {int(st_.get('neutral', 0))} mã biến động/dòng vốn quá nhỏ để phân loại." if st_.get("neutral") else ".")
     v4 = f"<span>Tỷ lệ mã tăng toàn sàn <b>{fmt.num(x['pct_up'], 0)}%</b></span><span>Trung vị lợi suất <b>{fmt.pct(x['median_ret_pct'])}</b></span>"
     # bước 5
-    wl = get_watchlist()
+    wl = da.watchlist()
     if wl:
         hist = pd.concat([da.stock_hist(s) for s in wl], ignore_index=True)
         e = dg.watch_exposure(wl, date, hist, da.daily(), market=da.stock_day(date))

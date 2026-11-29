@@ -90,10 +90,13 @@ class Recorder:
         self.degraded = False
         self.keep: Optional[set] = None          # mã lưu nguyên văn vào raw_stream (None = lưu mọi tin)
         self.state: Dict[str, Dict[str, Dict]] = {"trade": {}, "room": {}, "indexsummary": {}}
+        self.started = now_vn().replace(tzinfo=None)  # lúc bắt đầu nhận luồng: bật sau giờ mở cửa → khối ngoại chỉ có một phần
 
     def snapshot(self) -> Dict[str, Dict[str, Dict]]:
         with self.lock:
-            return {k: dict(v) for k, v in self.state.items()}
+            out = {k: dict(v) for k, v in self.state.items()}
+        out["_meta"] = {"started": self.started.isoformat(timespec="seconds")}
+        return out
 
     def on_data(self, msg: Any) -> None:
         row = to_row(msg)

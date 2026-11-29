@@ -57,6 +57,14 @@ def evaluate(day: pd.Series, leaders: pd.DataFrame, top_flow: pd.DataFrame, wl: 
         tops = top_flow.sort_values("net_flow", ascending=(verb == "bán")).head(3)["symbol"].tolist() if top_flow is not None else []
         out.append(_a(3, "foreign_market", "", "medium",
                       f"Khối ngoại {verb} ròng {fmt.bn(abs(day['NF_total']), 0, False)} (z = {fmt.num(z, 2, True)}), tập trung vào {', '.join(tops)}", sess))
+    # 9. VN-Index biến động mạnh (ngưỡng = phân vị 95 của |r| lịch sử, xem settings.yaml)
+    r = day.get("r_vni_pct")
+    if r is not None and not pd.isna(r) and abs(r) >= float(A.get("vni_move_pct", 2.5)):
+        side = "pos" if r > 0 else "neg"
+        names = ", ".join(leaders[leaders["side"] == side].sort_values("rank")["symbol"].head(3))
+        out.append(_a(9, "index_big_move", "", "high",
+                      f"VN-Index {fmt.pct(r)} ({fmt.num(dI, 2, True)} điểm) – mức biến động chỉ ~5% số phiên đạt tới; "
+                      f"{fmt.num(day.get('pct_up'), 0)}% số mã tăng, dẫn {'tăng' if r > 0 else 'giảm'}: {names}", sess))
     # 4–7. Watchlist
     for r in (wl.itertuples() if wl is not None else []):
         if not getattr(r, "is_valid", True):
@@ -96,7 +104,16 @@ WHY = {   # một câu giải thích đi kèm mỗi cảnh báo (vì sao ngườ
     6: "mã nằm trong nhóm quyết định hướng đi của chỉ số hôm nay.",
     7: "room ngoại gần cạn – khối ngoại khó mua thêm, có thể ảnh hưởng thanh khoản.",
     8: "dữ liệu có thể chưa cập nhật – số liệu hiển thị cần đọc thận trọng.",
+    9: "biến động chỉ số lớn hiếm gặp (khoảng 1 phiên trong 20) – rủi ro danh mục trong ngày cao hơn bình thường.",
 }
+
+WATCH_RULES = {4, 5, 6, 7}           # cảnh báo theo mã watchlist – hạn mức riêng với cảnh báo thị trường
+
+
+def _bucket(a) -> str:
+    if a.get("priority") == "system":
+        return "system"
+    return "watch" if int(a.get("rule_no") or 0) in WATCH_RULES else "market"
 
 
 def dispatch(alerts: List[Dict], now: datetime, mode: str = "live", sender: Optional[Callable[[str], bool]] = None,
@@ -108,7 +125,13 @@ def dispatch(alerts: List[Dict], now: datetime, mode: str = "live", sender: Opti
         "SELECT * FROM alert_log WHERE mode = ? AND ts >= ?", [mode, now - timedelta(days=1)], path=path)
     sent = hist[hist["status"].isin(["sent", "simulated"])] if not hist.empty else hist
     day0 = now.date()
-    n_market_today = int(((pd.to_datetime(sent["ts"]).dt.date == day0) & (sent["priority"] != "system")).sum()) if not sent.empty else 0
+    today = sent[pd.to_datetime(sent["ts"]).dt.date == day0] if not sent.empty else sent
+    used = {"market": 0, "watch": 0}
+    for _, h in (today.iterrows() if not today.empty else []):
+        b = _bucket(h)
+        if b in used:
+            used[b] += 1
+    cap = {"market": int(A["max_market_per_day"]), "watch": int(A.get("max_watch_per_day", A["max_market_per_day"]))}
     rows = []
     for a in sorted(alerts, key=lambda x: PRIO_ORDER.get(x["priority"], 9)):
         status = "simulated" if mode == "backtest" else "sent"
@@ -116,7 +139,8 @@ def dispatch(alerts: List[Dict], now: datetime, mode: str = "live", sender: Opti
             same = sent[(sent["alert_type"] == a["alert_type"]) & (sent["symbol"] == a["symbol"])]
             if (same["event_id"] == a["event_id"]).any() or (now - pd.to_datetime(same["ts"]) < cooldown).any():
                 status = "suppressed_duplicate"
-        if status in ("sent", "simulated") and a["priority"] != "system" and n_market_today >= int(A["max_market_per_day"]):
+        b = _bucket(a)
+        if status in ("sent", "simulated") and b in cap and used[b] >= cap[b]:
             status = "suppressed_limit"
         if status == "sent" and sender is not None:
             why = WHY.get(int(a.get("rule_no") or 0), "")
@@ -126,8 +150,8 @@ def dispatch(alerts: List[Dict], now: datetime, mode: str = "live", sender: Opti
         rows.append(row)
         if status in ("sent", "simulated"):
             sent = pd.concat([sent, pd.DataFrame([row])], ignore_index=True)
-            if a["priority"] != "system":
-                n_market_today += 1
+            if b in used:
+                used[b] += 1
     out = pd.DataFrame(rows)
     if not out.empty and history is None:
         db.append("alert_log", out[["event_id", "ts", "trade_date", "alert_type", "rule_no", "symbol", "priority",
@@ -200,7 +224,8 @@ def backtest(n_sessions: Optional[int] = None, path: Optional[Path] = None, writ
                  f"{summary['raw_unique_per_day']:.2f}.",
                  f"- Bị chặn do trùng/cooldown: {summary['dup_suppressed']}; bị chặn do giới hạn ngày: {summary['limit_suppressed']}.",
                  f"- Cảnh báo thị trường được giữ: trung bình **{summary['mean_market_per_day']:.2f}/ngày**, tối đa "
-                 f"{summary['max_market_per_day']}/ngày (ngưỡng ≤ {get('alerts.max_market_per_day')}).",
+                 f"{summary['max_market_per_day']}/ngày (ngưỡng ≤ {get('alerts.max_market_per_day')} thị trường + "
+                 f"{get('alerts.max_watch_per_day', 2)} watchlist).",
                  "", "| Loại | Số lượng |", "|---|---|"] + [f"| {k} | {v} |" for k, v in summary["by_type"].items()] + [
                  "", "_Tạo tự động bởi `src/analytics/alerts.py::backtest` – chạy lại khi đổi ngưỡng trong settings.yaml._"]
         p.write_text("\n".join(lines), encoding="utf-8")

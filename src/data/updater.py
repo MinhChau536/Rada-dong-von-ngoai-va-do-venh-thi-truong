@@ -118,6 +118,51 @@ def repair_recent_gaps(lookback: int | None = None) -> Dict:
     return {"gaps": [str(d) for d in gaps], "fixed": [str(d) for d in fixed], "still_missing": [str(d) for d in still]}
 
 
+def session_gaps(lookback_days: int | None = None) -> List[date]:
+    """Phiên giao dịch (theo nến ngày VN-Index của SSI – 1 lệnh REST) trong `lookback_days` ngày gần nhất mà kho chưa có
+    số liệu cổ phiếu hoặc chỉ số. Bắt các phiên SSI công bố muộn đã bị bỏ qua."""
+    from src.ssi_api.ssi_client import SSIClient
+    from src.data.backfill import _d, last_closed_session
+    lookback_days = int(get("update.session_gap_days", 45) if lookback_days is None else lookback_days)
+    end = last_closed_session()
+    start = end - pd.Timedelta(days=lookback_days)
+    cal = set()
+    for b in SSIClient().ohlc("VNINDEX", "1d", start, end):
+        d = _d(b.get("tradingDate"))
+        if d:
+            cal.add(d)
+    if not cal:
+        return []
+    have_s = db.query_df("SELECT trade_date FROM raw_daily_stock WHERE trade_date >= ? GROUP BY 1 HAVING COUNT(*) >= 50",
+                         [start])
+    have_i = db.query_df("SELECT DISTINCT trade_date FROM raw_daily_index WHERE index_code = 'VNINDEX' AND trade_date >= ?",
+                         [start])
+    hs = {pd.Timestamp(x).date() for x in have_s.get("trade_date", [])}
+    hi = {pd.Timestamp(x).date() for x in have_i.get("trade_date", [])}
+    return sorted(d for d in cal if d not in hs or d not in hi)
+
+
+def repair_session_gaps() -> Dict:
+    """Tải lại (không dùng điểm dừng) mọi phiên thiếu tìm được bằng session_gaps()."""
+    from src.data import backfill
+    from src.ssi_api.ssi_client import SSIClient
+    try:
+        gaps = session_gaps()
+    except Exception as exc:  # noqa: BLE001 – không chặn lần cập nhật chính
+        log.warning("Dò phiên thiếu lỗi: %s", exc)
+        return {"gaps": [], "error": str(exc)[:200]}
+    if not gaps:
+        return {"gaps": []}
+    c = SSIClient()
+    for d in gaps:
+        backfill.stocks(c, d, d, use_checkpoint=False)
+        backfill.indexes(c, d, d, use_checkpoint=False)
+    still = session_gaps()
+    fixed = [d for d in gaps if d not in still]
+    log.info("Phiên thiếu %s → đã tải %s, SSI vẫn chưa có %s", gaps, fixed, still)
+    return {"gaps": [str(d) for d in gaps], "fixed": [str(d) for d in fixed], "still_missing": [str(d) for d in still]}
+
+
 def _write_status(rec: Dict) -> None:
     STATUS.parent.mkdir(parents=True, exist_ok=True)
     STATUS.write_text(json.dumps(rec, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
@@ -171,6 +216,7 @@ def update(force: bool = False, robustness: bool = True) -> Dict:
             except Exception:  # noqa: BLE001 – Telegram không bắt buộc
                 pass
             raise
+        rec["sessions_repaired"] = repair_session_gaps()   # phiên SSI công bố muộn bị bỏ qua (vd. 24/11/2026)
         rec["repaired"] = repair_recent_gaps()
         rec["refreshed"] = refresh_recent()
         # Phiên đã có bản REST chính thức → xóa bản tạm tính chốt từ luồng WebSocket (SSI-WS) của phiên đó
@@ -179,7 +225,8 @@ def update(force: bool = False, robustness: bool = True) -> Dict:
                        f"(SELECT DISTINCT trade_date FROM {t} WHERE source = 'SSI')")
         mid = coverage()
         new_raw = (mid["raw_stock"] != before["raw_stock"] or mid["raw_index"] != before["raw_index"]
-                   or bool(rec["repaired"].get("fixed")) or bool(rec["refreshed"]))
+                   or bool(rec["repaired"].get("fixed")) or bool(rec["refreshed"])
+                   or bool(rec["sessions_repaired"].get("fixed")))
         stale = mid["indicators"] is None or (mid["raw_stock"] or "") > (mid["indicators"] or "")
         if force or new_raw or stale:
             res = rebuild_all.main(robustness=robustness)

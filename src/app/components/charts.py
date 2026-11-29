@@ -126,14 +126,24 @@ def sector_bars(df: pd.DataFrame, col: str, p: Dict, suffix: str = "%") -> go.Fi
     return fig
 
 
-def line_comparison(series: Dict[str, pd.Series], p: Dict, height: int = 330) -> go.Figure:
+SERIES_COLORS = ["#0F766E", "#2563EB", "#D97706", "#C026D3", "#0891B2", "#65A30D", "#EA580C", "#7C3AED"]
+
+
+def line_comparison(series: Dict[str, pd.Series], p: Dict, height: int = 330, benchmarks=()) -> go.Figure:
+    """Hiệu suất chuẩn hóa = 100. `benchmarks` (vd. VN-Index, VN30) vẽ nét đứt xám để tách khỏi các mã; mỗi đường còn lại một
+    màu riêng (8 màu, không lặp tới 8 đường)."""
     fig = go.Figure()
-    colors = [p["accent"], "#4F46E5", "#F59E0B", "#DB2777"]
-    for i, (name, s) in enumerate(series.items()):
+    k = 0
+    for name, s in series.items():
         s = s.dropna()
         if s.empty:
             continue
-        fig.add_trace(go.Scatter(x=s.index, y=s / s.iloc[0] * 100, name=name, line=dict(width=2, color=colors[i % 4])))
+        if name in benchmarks:
+            line = dict(width=1.6, color="#64748B" if benchmarks.index(name) == 0 else "#94A3B8", dash="dash")
+        else:
+            line = dict(width=2, color=SERIES_COLORS[k % len(SERIES_COLORS)])
+            k += 1
+        fig.add_trace(go.Scatter(x=s.index, y=s / s.iloc[0] * 100, name=name, line=line))
     fig.add_hline(y=100, line=dict(color=p["muted"], width=1, dash="dot"))
     return _lay(fig, p, height, hovermode="x unified")
 

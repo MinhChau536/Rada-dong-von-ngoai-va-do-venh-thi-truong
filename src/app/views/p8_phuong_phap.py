@@ -50,19 +50,56 @@ INHERITED = [
 ]
 
 
+PIPELINE = [
+    ("1. Thu thập", "SSI FastConnect V3: REST (lịch sử giá, khối ngoại, room, chỉ số) + 1 luồng WebSocket (khớp lệnh cả sàn HOSE, "
+                    "room ngoại, chỉ số) có lưu trữ", "src/ssi_api, src/data/backfill.py, recorder_ssi.py"),
+    ("2. Làm sạch & lưu", "Kho DuckDB giờ Việt Nam; loại trùng, mã tạm ngừng, CCQ; đối chiếu độ rộng với SSI; tự tải lại phiên thiếu",
+     "src/data/build_facts.py, quality.py, updater.py"),
+    ("3. Chỉ báo tài chính", "Độ vênh, đóng góp điểm, độ rộng, dòng vốn ngoại, phân vị/z (chỉ dùng dữ liệu tới t−1), nghiên cứu sự kiện",
+     "src/finance, src/analytics"),
+    ("4. Diễn giải & cảnh báo", "Câu kết luận từ khuôn cố định (không dùng mô hình ngôn ngữ), 9 quy tắc cảnh báo ngưỡng thống kê",
+     "src/analytics/diagnosis.py, alerts.py"),
+    ("5. Đầu ra", "Web (bản công khai tự cập nhật), PDF Closing Report / Market Snapshot, bot Telegram", "src/app, src/reports, src/bot"),
+]
+CORE = 8                                   # công thức (1)–(8) hiện sẵn; (9)–(17) trong mục mở rộng
+
+
 def render() -> None:
-    header("Phương pháp & giới hạn", "Công thức, tham số, kết quả kiểm định, độ vững và những điều KHÔNG kết luận")
+    header("Phương pháp & giới hạn", "Hệ thống vận hành thế nào, các chỉ số được tính ra sao và những gì sản phẩm không kết luận")
     status_bar.render()
     about.render_full()
-    section("Công thức (1)–(17)")
+    section("Hệ thống vận hành thế nào", "Từ dữ liệu SSI tới web, PDF và Telegram")
+    md(table_html(["Bước", "Việc làm", "Mã nguồn"], [list(x) for x in PIPELINE], left=(0, 1, 2)))
+    st.caption("Độ mới dữ liệu: trong giờ giao dịch là PHIÊN TẠM TÍNH (giá khớp mới nhất, dựng lại ~2 phút/lần); 15:05 chốt giá "
+               "đóng cửa từ luồng; khi SSI công bố số cuối ngày, số CHÍNH THỨC thay thế và mọi phân tích tính lại. Thanh trạng "
+               "thái đầu mỗi trang luôn ghi rõ đang xem loại số liệu nào.")
+    section("Cách tính các chỉ số chính")
     c1, c2 = st.columns(2)
-    for i, (t, f) in enumerate(FORMULAS):
+    for i, (t, f) in enumerate(FORMULAS[:CORE]):
         with (c1 if i % 2 == 0 else c2):
             st.markdown(f"**{t}**")
             st.latex(f)
-    st.caption("Ω_t: cổ phiếu thường HOSE, P_ref > 0, có khớp lệnh (loại mã tạm ngừng, CCQ, chứng quyền). Trung vị dùng thay "
-               "trung bình vì lợi suất bị chặn biên độ ±7% và có đuôi dày. Biến liên tục cắt 1%/99% theo phiên cho hồi quy; "
-               "thống kê mô tả dùng số chưa cắt.")
+    st.caption("Ω_t: cổ phiếu thường HOSE có khớp lệnh. Trung vị thay trung bình vì lợi suất bị chặn biên độ ±7% và có đuôi dày. "
+               "Phân vị và z của phiên t chỉ dùng dữ liệu tới t−1 (không nhìn trước).")
+    with st.expander("Công thức nghiên cứu sự kiện FTSE và chỉ báo kỹ thuật (9)–(17)"):
+        c1, c2 = st.columns(2)
+        for i, (t, f) in enumerate(FORMULAS[CORE:]):
+            with (c1 if i % 2 == 0 else c2):
+                st.markdown(f"**{t}**")
+                st.latex(f)
+    section("Giới hạn chính")
+    md("""<div class="ffr-insight">
+    • Đóng góp điểm là <b>ước tính</b> (vốn hóa xấp xỉ bằng số cổ phiếu niêm yết); sai số đo hằng ngày bằng ε, trung vị ≈ 0,34 điểm.<br>
+    • Chỉ tách được khối ngoại; tương quan cùng phiên giữa dòng vốn ngoại và giá <b>không phải nhân quả</b> hay dự báo.<br>
+    • Nghiên cứu sự kiện FTSE: mẫu nhỏ (27 mã), sau hiệu lực còn ngắn, trùng biến động vĩ mô – diễn giải thận trọng.<br>
+    • Số liệu trong phiên là tạm tính; khối ngoại chỉ đầy đủ khi bộ ghi chạy từ đầu phiên.<br>
+    • Nhận định chỉ ở cấp thị trường, theo quy tắc cố định – <b>không phải khuyến nghị đầu tư</b>, không chọn cổ phiếu.
+    </div>""")
+    with st.expander("Chi tiết kỹ thuật: tham số, kiểm định, độ vững, kiểm thử, mã kế thừa"):
+        _details()
+
+
+def _details() -> None:
     section("Tham số chính (đọc trực tiếp config/settings.yaml)", "Đổi tham số trong tệp → trang tự cập nhật sau khi Làm mới")
     from src.common.config import get
     params = [
@@ -74,8 +111,9 @@ def render() -> None:
         ("Cảnh báo", "Quy tắc 1: |ΔI| (điểm) và CR5", f"{get('alerts.dI_min')} và {get('alerts.cr5_min')}", "Chỉ số do ít mã dẫn dắt"),
         ("Cảnh báo", "Quy tắc 2: D ≥ phân vị", get("alerts.div_pct"), "Độ vênh cao so với 250 phiên"),
         ("Cảnh báo", "Quy tắc 3: |z| tổng NF ≥", get("alerts.z_total_nf"), "Khối ngoại bất thường"),
-        ("Cảnh báo", "Tối đa cảnh báo thị trường/ngày · chống trùng (phút)",
-         f"{get('alerts.max_market_per_day')} · {get('alerts.cooldown_min')}", "Ưu tiên mức cao trước"),
+        ("Cảnh báo", "Quy tắc 9: |% VN-Index| ≥", f"{get('alerts.vni_move_pct')}%", "Phân vị 95 của |r| lịch sử (~1 phiên/20)"),
+        ("Cảnh báo", "Tối đa/ngày: thị trường · watchlist · chống trùng (phút)",
+         f"{get('alerts.max_market_per_day')} · {get('alerts.max_watch_per_day')} · {get('alerts.cooldown_min')}", "Ưu tiên mức cao trước"),
         ("Sự kiện FTSE", "Cửa sổ CAR", str(get("events.car_windows")), "Ngày sự kiện τ"),
         ("Sự kiện FTSE", "Số lần bootstrap · trễ Newey–West", f"{get('events.bootstrap_reps')} · {get('events.nw_lags')}", ""),
         ("Giai đoạn", "Ngày công bố E1 · ngày hiệu lực", f"{get('periods.announce')} · {get('periods.effective')}", "H4 so với 250 phiên trước E1"),
@@ -87,7 +125,7 @@ def render() -> None:
     section("Kết quả kiểm định giả thuyết", "p gốc và p hiệu chỉnh Holm theo họ kiểm định cùng giả thuyết")
     stats = da.table("stats_results")
     if not stats.empty:
-        hyp = st.multiselect("Giả thuyết", sorted(stats["hypothesis"].unique()), default=["H1a", "H1b", "H2a", "H2b", "H2c"],
+        hyp = st.multiselect("Giả thuyết", placeholder="Chọn giả thuyết…", options=sorted(stats["hypothesis"].unique()), default=["H1a", "H1b", "H2a", "H2b", "H2c"],
                              key="p8_h")
         s = stats[stats["hypothesis"].isin(hyp) & (stats["variant"] == "base")]
         md(table_html(["Giả thuyết", "Chỉ tiêu", "Nhóm", "Kiểm định", "Ước lượng", "Thống kê", "p", "p Holm", "N", "Ghi chú"],
@@ -106,23 +144,5 @@ def render() -> None:
         st.dataframe(pd.read_csv(ts), width="stretch")
     else:
         st.caption("Chạy `python -m pytest` rồi `python tools/make_test_summary.py` để sinh docs/test_summary.csv.")
-    section("Giới hạn và những điều không kết luận")
-    md("""<div class="ffr-insight">
-    • Vốn hóa xấp xỉ bằng số cổ phiếu niêm yết, chưa điều chỉnh cổ phiếu quỹ và tỷ lệ tự do chuyển nhượng → đóng góp C là
-      xấp xỉ, chất lượng đo bằng ε hằng ngày.<br>
-    • Dữ liệu chỉ tách được khối ngoại; không tách tổ chức trong nước và cá nhân. Mua ròng khối nội = − bán ròng khối ngoại.<br>
-    • Tương quan cùng phiên giữa dòng vốn ngoại và lợi suất không phải quan hệ nhân quả hay khả năng dự báo.<br>
-    • Khác biệt trước/sau 21/9/2026 không quy hoàn toàn cho nâng hạng (lãi suất, tỷ giá, kết quả kinh doanh đồng thời).<br>
-    • Nghiên cứu sự kiện ~25–30 mã nhóm xử lý → độ mạnh thống kê hạn chế; giai đoạn sau hiệu lực còn ngắn.<br>
-    • Danh sách FTSE trong cấu hình phải đối chiếu thông báo chính thức (≥ 2 nguồn) trước khi diễn giải.<br>
-    • Chỉ báo kỹ thuật (công thức 14–17) mô tả trạng thái giá – khối lượng, không dự báo hướng đi.<br>
-    • Khuyến nghị trên trang Chẩn đoán thị trường và trong báo cáo chỉ ở cấp THỊ TRƯỜNG, suy ra từ chỉ báo theo quy tắc cố định
-      (MA20/MA50, ≥ 55% / ≤ 40% mã tăng, CR5 phân vị ≥ 80, |z khối ngoại 5 phiên| ≥ 1, σ ≥ 1,5% / ≤ 0,8%); không chọn cổ phiếu.<br>
-    • Ngành của cổ phiếu theo mã ICB do SSI trả về (danh mục chứng khoán SSI), gộp nhóm theo tiền tố mã ICB (src/finance/sectors.py).
-      Định giá (P/E, P/B) và số liệu vĩ mô không có trong SSI FastConnect nên không được dùng.<br>
-    • Thông tin tham chiếu ngoài API, có ghi nguồn: danh sách 27 mã và các mốc sự kiện FTSE Russell (config/ftse_universe.csv,
-      config/events.csv – cột source_url); định nghĩa họ cổ phiếu (Vingroup…) do đề tài đặt.<br>
-    • Mọi số liệu thị trường tải từ SSI FastConnect V3 (REST + WebSocket). Giá lịch sử của SSI đã điều chỉnh quyền; giá tham chiếu/trần/sàn được quy về cùng thang nên lợi suất ngày khớp % thay đổi chính thức.
-    </div>""")
     section("Mã kế thừa từ đồ án giữa kỳ", "Kho web_phantichchungkhoan – ghi nguồn theo yêu cầu liêm chính học thuật")
     md(table_html(["Thành phần giữa kỳ", "Vị trí trong bản 3.2", "Cách dùng"], [list(x) for x in INHERITED], left=(0, 1, 2)))

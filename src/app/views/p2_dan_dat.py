@@ -70,12 +70,14 @@ def contrib_table(date) -> None:
     s = s[s["is_valid"]]
     tot = s["C"].abs().sum() or 1
     top = s.reindex(s["C"].abs().sort_values(ascending=False).index).head(15)
-    rows = [[f'<span class="ffr-sym">{r.symbol}</span>', f'<span style="white-space:nowrap">{esc(r.sector)}</span>', fmt.price(r.close), colored(r.ret, fmt.pct(r.ret * 100)),
-             fmt.num(r.w * 100, 2, False, "%"), colored(r.C, fmt.num(r.C, 2, True)), fmt.num(abs(r.C) / tot * 100, 1, False, "%"),
+    # 7 cột, ngành được xuống dòng: bản 8 cột (thêm % tổng |C|) tràn thẻ nửa trang và che cột NN ròng
+    rows = [[f'<span class="ffr-sym">{r.symbol}</span>', esc(r.sector), fmt.price(r.close), colored(r.ret, fmt.pct(r.ret * 100)),
+             fmt.num(r.w * 100, 2, False, "%"),
+             colored(r.C, fmt.num(r.C, 2, True)) + f'<br><small style="opacity:.7">{fmt.num(abs(r.C) / tot * 100, 1, False, "%")} tổng |C|</small>',
              colored(r.net_flow, fmt.num(r.net_flow / 1e9, 1, True))] for r in top.itertuples()]
-    md(table_html(["Mã", "Ngành", "Giá", "%", "Tỷ trọng VNI", "Đóng góp (điểm)", "% tổng |C|", "NN ròng (tỷ)"], rows, left=(0, 1)))
-    st.caption("Tỷ trọng VNI = vốn hóa đầu phiên / tổng vốn hóa rổ VN-Index. % tổng |C| = mức ảnh hưởng của mã trong tổng "
-               "đóng góp tuyệt đối của phiên.")
+    md(table_html(["Mã", "Ngành", "Giá", "%", "Tỷ trọng VNI", "Đóng góp (điểm)", "NN ròng (tỷ)"], rows, left=(0, 1)))
+    st.caption("Tỷ trọng VNI = vốn hóa đầu phiên / tổng vốn hóa rổ VN-Index (xấp xỉ từ số cổ phiếu niêm yết nên điểm đóng góp là "
+               "ƯỚC TÍNH; sai số ε trung vị ≈ 0,34 điểm). Dòng phụ = mức ảnh hưởng của mã trong tổng đóng góp tuyệt đối của phiên.")
 
 
 @safe_block("đóng góp theo họ và ngành")

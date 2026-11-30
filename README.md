@@ -1,6 +1,8 @@
 # FTSE Flow Radar 3.2
 
-**Radar dòng vốn ngoại và độ vênh thị trường chứng khoán Việt Nam trong giai đoạn nâng hạng FTSE** – ứng dụng web Streamlit, báo cáo PDF và bot Telegram, dữ liệu thật từ **SSI FastConnect V3** (REST + WebSocket).Đề tài nghiên cứu học thuật – không mang tính chất khuyến nghị đầu tư.
+**Radar dòng vốn ngoại và độ vênh thị trường chứng khoán Việt Nam trong giai đoạn nâng hạng FTSE** – ứng dụng web Streamlit, báo cáo PDF và bot Telegram, dữ liệu thật từ **SSI FastConnect V3** (REST + WebSocket). Đề tài nghiên cứu học thuật – không mang tính chất khuyến nghị đầu tư.
+
+> **Nguồn dữ liệu:** API trực tiếp từ **SSI FastConnect V3** (nguồn chính) và **VPBankS NEO API** (nguồn dự phòng – tự thay SSI trong phiên khi SSI đứt).
 ## Mục lục
 
 1. [Tóm tắt](#1-tóm-tắt)
@@ -233,8 +235,8 @@ Nguồn dữ liệu thị trường **chính** là SSI FastConnect V3 (mọi s�
 |---|---|
 | Xác thực | `POST https://external.vpbanks.com.vn/auth/token` (username, password) → JWT; header bắt buộc `Authorization: Bearer`, `x-device`, `x-devicetype`; 401 → đăng nhập lại một lần |
 | Endpoint | `GET /neo-api/stock/stockDetail?marketCode=HOSE` (giá, KL, GTGD, khối ngoại mua/bán, room, trần/sàn/tham chiếu) · `GET /neo-api/market/marketIndexDetail?indexCode=ALL` (điểm, thay đổi, số mã tăng/giảm/trần/sàn, KL, GTGD) |
-| Khi nào dùng | (1) SSI WebSocket không kết nối được từ đầu phiên → cả phiên dựng số tạm tính từ NEO ~2 phút/lần; (2) luồng SSI im lặng > 120 giây → lượt dựng đó lấy NEO; (3) SSI vẫn lỗi lúc đóng cửa → chốt tạm bằng NEO. Số SSI chính thức về sau sẽ thay thế |
-| Giới hạn | 5 yêu cầu/giây (có bộ điều tốc); **IP phải được VPBankS đăng ký** – IP khác bị từ chối 401; NEO chỉ có số liệu phiên hiện tại nên không dùng cho lịch sử |
+| Khi nào dùng | (1) SSI WebSocket không kết nối được từ đầu phiên → cả phiên dựng số tạm tính từ NEO ~2 phút/lần; (2) luồng SSI im lặng > 120 giây → lượt dựng đó lấy NEO; (3) SSI vẫn lỗi lúc đóng cửa → chốt tạm bằng NEO. Số SSI chính thức về sau sẽ thay thế. NEO cũng không gọi được (hoặc lỗi 3 lần liên tiếp) → thôi dự phòng, bộ ghi dừng và bot/web bật lại SSI như bình thường |
+| Giới hạn | 5 yêu cầu/giây (có bộ điều tốc); **IP phải được VPBankS đăng ký** (danh sách IP gắn với tài khoản, nằm trong token) – IP khác bị từ chối 401; mạng dùng IP động có thể bị chặn khi nhà mạng đổi IP, lúc đó hệ thống chỉ chạy bằng SSI; NEO chỉ có số liệu phiên hiện tại nên không dùng cho lịch sử |
 | Hiển thị | Dòng dữ liệu gắn `source='NEO'`; thanh trạng thái ghi "nguồn dự phòng VPBankS NEO (SSI đang lỗi)"; NEO lỗi thì hệ thống vẫn chạy bằng SSI |
 | Kiểm tra kết nối | `python -m src.neo_api.neo_client` (in hạn token, VN-Index, số mã – không in token) |
 

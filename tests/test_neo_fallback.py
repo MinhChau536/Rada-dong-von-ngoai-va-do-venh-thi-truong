@@ -118,6 +118,46 @@ def test_live_rows_from_neo_do_not_call_ssi(monkeypatch):
     assert set(ix["source"]) == {"NEO"} and "VNINDEX" in set(ix["index_code"])
 
 
+def _ssi_down(monkeypatch):
+    from src.data import recorder_ssi as rs
+
+    class _Boom:
+        def __init__(self, *a, **k):
+            raise ConnectionError("SSI WebSocket down")
+
+    class _Cfg:
+        def __init__(self, **kw):
+            pass
+
+    monkeypatch.setattr(rs, "_sdk", lambda: (_Boom, _Cfg, object))
+    for k, v in {"env": lambda k, d=None: "x", "in_recorder_window": lambda: True, "_wait_for_window": lambda *a: None,
+                 "_claim_lock": lambda: True, "_keep_awake": lambda on: None, "symbols_to_watch": lambda: [],
+                 "post_close_update": lambda *a, **k: "ok"}.items():
+        monkeypatch.setattr(rs, k, v)
+    monkeypatch.setattr(rs.db, "init_schema", lambda *a, **k: None)
+    monkeypatch.setattr(nc, "configured", lambda: True)
+    return rs
+
+
+def test_neo_unreachable_falls_back_to_old_ssi_restart(monkeypatch):
+    """NEO bị chặn IP: không giữ bộ ghi chờ NEO – lỗi SSI được ném ra để bot/web bật lại SSI như trước."""
+    rs = _ssi_down(monkeypatch)
+    monkeypatch.setattr(rs, "neo_state", lambda: None)
+    with pytest.raises(ConnectionError):
+        rs.run()
+
+
+def test_neo_stops_after_consecutive_failures(monkeypatch):
+    rs = _ssi_down(monkeypatch)
+    seq = iter([{"trade": {}}, None, None, None, None])
+    monkeypatch.setattr(rs, "neo_state", lambda: next(seq))
+    monkeypatch.setattr(rs, "in_session", lambda: False)
+    monkeypatch.setattr(rs.time, "sleep", lambda x: None)
+    monkeypatch.setattr(rs.db, "set_source_status", lambda *a, **k: None)
+    with pytest.raises(ConnectionError):
+        rs.run()
+
+
 def test_recorder_switches_to_neo_when_ssi_stream_fails(monkeypatch):
     from src.data import recorder_ssi as rs
 

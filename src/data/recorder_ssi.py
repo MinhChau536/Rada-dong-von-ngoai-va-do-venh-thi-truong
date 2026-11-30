@@ -185,15 +185,25 @@ def neo_state() -> Optional[Dict]:
         return None
 
 
-def _neo_session() -> Dict:
-    """SSI WebSocket không kết nối được: cả phiên dựng số tạm tính từ NEO (~2 phút/lần), 15:05 chốt phiên bằng NEO."""
+def _neo_session() -> Optional[Dict]:
+    """SSI WebSocket không kết nối được: dựng số tạm tính từ NEO (~2 phút/lần), 15:05 chốt phiên bằng NEO.
+    NEO cũng không gọi được (vd. IP động chưa được VPBankS cấp quyền) → trả None ngay để bộ ghi dừng như cũ và
+    bot/web bật lại SSI – không giữ khóa bộ ghi cả phiên chờ NEO."""
     from src.data import live
     every = float(get("stream.live_build_sec", 120))
+    max_fail = int(get("neo.max_consecutive_failures", 3))
+    st = neo_state()
+    if not st:
+        log.warning("SSI lỗi và VPBankS NEO cũng không gọi được – trả lại cho cơ chế tự bật lại SSI")
+        return None
     db.set_source_status("SSI", "error", "Không kết nối được SSI WebSocket – đang dùng VPBankS NEO dự phòng")
     log.warning("SSI WebSocket không kết nối được – chuyển sang VPBankS NEO cho phiên hôm nay")
-    n, last = 0, None
+    n, last, fails = 0, None, 0
     while in_recorder_window():
-        st = neo_state()
+        fails = 0 if st else fails + 1
+        if fails >= max_fail:                     # NEO đứt liên tiếp → thôi dự phòng, để SSI được bật lại
+            log.warning("VPBankS NEO lỗi %d lần liên tiếp – dừng dự phòng", fails)
+            return None
         if st and in_session():
             try:
                 if live.build(st):
@@ -203,6 +213,7 @@ def _neo_session() -> Dict:
                 log.warning("Dựng phiên tạm tính từ NEO lỗi: %s", exc)
         last = st or last
         time.sleep(every)
+        st = neo_state()
     if now_vn().strftime("%H:%M") >= get("session.close", "15:00"):
         st = neo_state() or last
         if st:
@@ -248,9 +259,10 @@ def run(seconds: Optional[float] = None, symbols: Optional[List[str]] = None) ->
             from src.neo_api import neo_client as nc
             if bool(get("neo.enabled", True)) and nc.configured():
                 out = _neo_session()
-                _keep_awake(False)
-                post_close_update()
-                return out
+                if out is not None:
+                    _keep_awake(False)
+                    post_close_update()
+                    return out
         raise
 
 

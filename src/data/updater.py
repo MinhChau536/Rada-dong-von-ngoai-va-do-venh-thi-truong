@@ -221,7 +221,7 @@ def update(force: bool = False, robustness: bool = True) -> Dict:
         rec["refreshed"] = refresh_recent()
         # Phiên đã có bản REST chính thức → xóa bản tạm tính chốt từ luồng WebSocket (SSI-WS) của phiên đó
         for t in ("raw_daily_stock", "raw_daily_index"):
-            db.execute(f"DELETE FROM {t} WHERE source = 'SSI-WS' AND trade_date IN "
+            db.execute(f"DELETE FROM {t} WHERE source IN ('SSI-WS', 'NEO') AND trade_date IN "
                        f"(SELECT DISTINCT trade_date FROM {t} WHERE source = 'SSI')")
         mid = coverage()
         new_raw = (mid["raw_stock"] != before["raw_stock"] or mid["raw_index"] != before["raw_index"]

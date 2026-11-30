@@ -63,6 +63,8 @@ def render(session_date=None, show_session: bool = True) -> None:
         live_pill = (f'<span class="ffr-pill" style="border-color:#DC2626;color:#F87171"><b>● TRỰC TIẾP</b>&nbsp;'
                      f'số liệu tới {tick or pd.Timestamp(li["built_at"]).strftime("%H:%M")} · dựng lúc {pd.Timestamp(li["built_at"]):%H:%M:%S} · '
                      f'{int(li["n_traded"])}/{int(li["n_symbols"])} mã có khớp lệnh</span>')
+        if li.get("source") == "NEO":
+            live_pill = live_pill.replace("</b>&nbsp;", "</b>&nbsp;nguồn dự phòng VPBankS NEO (SSI đang lỗi) · ", 1)
         nr, ns = int(li.get("n_room") or 0), int(li.get("n_symbols") or 0)
         comp_pill = ('<span class="ffr-pill">Phiên tạm tính – chốt số liệu chính thức sau 15:05</span>'
                      + (f'<span class="ffr-pill" style="border-color:#D97706;color:#F59E0B" title="Luồng WebSocket chỉ gửi số liệu '
@@ -73,9 +75,11 @@ def render(session_date=None, show_session: bool = True) -> None:
         if since and not bool(li.get("foreign_full", True)):
             comp_pill = comp_pill.replace("mã có số liệu</span>", f"mã có số liệu · bộ ghi bật lúc {since}, "
                                           "khối ngoại trước giờ đó chưa được tính</span>")
-    elif sdate is not None and "SSI-WS" in da.session_sources(sdate):
+    elif sdate is not None and {"SSI-WS", "NEO"} & set(da.session_sources(sdate)):
+        via = ("VPBankS NEO (dự phòng – SSI lỗi trong phiên)" if "NEO" in da.session_sources(sdate)
+               else "luồng WebSocket SSI")
         live_pill = ('<span class="ffr-pill" style="border-color:#D97706;color:#F59E0B"><b>● ĐÓNG CỬA TẠM TÍNH</b>&nbsp;'
-                     'giá chốt ATC từ luồng WebSocket SSI · tự thay bằng số liệu REST chính thức khi SSI công bố</span>')
+                     f'giá chốt ATC từ {via} · tự thay bằng số liệu REST chính thức khi SSI công bố</span>')
         comp_pill = ""
     else:
         live_pill = ""

@@ -113,15 +113,21 @@ def _bootstrap(symbols: list, today: date) -> None:
 def stock_rows(state: Dict, today: date) -> pd.DataFrame:
     """Dòng fact_daily_stock của phiên hôm nay từ trạng thái luồng."""
     syms = hose_symbols()
-    master = _master(today)
     trades, rooms = state.get("trade", {}), state.get("room", {})
-    _bootstrap([s for s in syms if s not in trades], today)
+    src_label = (state.get("_meta") or {}).get("source", "SSI")
+    if src_label == "NEO":                     # SSI đứt: giá tham chiếu/trần/sàn lấy luôn từ NEO, không gọi SSI REST
+        master = {s: {"refPrice": t.get("ref"), "ceiling": t.get("ceiling"), "floor": t.get("floor")}
+                  for s, t in trades.items()}
+    else:
+        master = _master(today)
+    if src_label == "SSI":
+        _bootstrap([s for s in syms if s not in trades], today)   # NEO đã trả cả sàn – không cần bù nến 1 phút SSI
     prev = db.query_df("SELECT symbol, close, remain, room FROM fact_daily_stock WHERE trade_date = "
                        "(SELECT MAX(trade_date) FROM fact_daily_stock)").set_index("symbol")
     out = []
     for s in syms:
         m, t, r = master.get(s, {}), trades.get(s), rooms.get(s)
-        row = {"trade_date": today, "symbol": s, "source": "SSI", "board": m.get("board") or "HOSE",
+        row = {"trade_date": today, "symbol": s, "source": src_label, "board": m.get("board") or "HOSE",
                "ref": m.get("refPrice"), "ceiling": m.get("ceiling"), "floor": m.get("floor"),
                "vol_pt": 0.0, "tv_pt": 0.0}
         if t:
@@ -156,13 +162,14 @@ def stock_rows(state: Dict, today: date) -> pd.DataFrame:
 
 def index_rows(state: Dict, today: date) -> pd.DataFrame:
     out = []
+    src_label = (state.get("_meta") or {}).get("source", "SSI")
     for code, d in state.get("indexsummary", {}).items():
         std = INDEX_MAP.get(code)
         if not std:
             continue
         f = lambda k: pd.to_numeric(d.get(k), errors="coerce")  # noqa: E731
-        bars = _bars(std, today)
-        row = {"trade_date": today, "index_code": std, "source": "SSI", "value": f("v"), "change": f("c"),
+        bars = _bars(std, today) if src_label != "NEO" else pd.DataFrame()   # NEO: không gọi SSI REST
+        row = {"trade_date": today, "index_code": std, "source": src_label, "value": f("v"), "change": f("c"),
                "ratio_change": f("cr"), "advances": f("adv"), "declines": f("dec"), "no_changes": f("nc"),
                "ceilings": f("ce"), "floors": f("fl"), "vol": f("tq"), "tv": f("tv"),
                "open": float(bars["open"].iloc[0]) if not bars.empty else np.nan,
@@ -222,6 +229,7 @@ def build(state: Dict) -> Optional[Dict]:
     foreign_full = bool(started) and started[11:16] <= "09:00"
     info = {"session_date": pd.Timestamp(today), "built_at": now_vn().replace(tzinfo=None), "n_symbols": len(srows),
             "stream_since": started[:19], "foreign_full": foreign_full,
+            "source": (state.get("_meta") or {}).get("source", "SSI"),
             "n_traded": n_traded, "n_room": len(state.get("room", {})), "last_tick": last_trade[:19],
             "seconds": round(time.time() - t0, 1)}
     db.replace_table("live_meta", pd.DataFrame([info]), TMP_DB)
@@ -242,7 +250,7 @@ def _jsonnum(o):
 WS_SOURCE = "SSI-WS"     # nguồn tạm tính trong raw_*: ưu tiên THẤP hơn "SSI" (REST) – bản chính thức tự thay thế
 
 
-def promote(state: Dict) -> Optional[Dict]:
+def promote(state: Dict) -> Optional[Dict]:  # noqa: C901
     """Sau ATC (≈ 15:05): ghi phiên hôm nay từ trạng thái luồng WebSocket vào raw_daily_stock / raw_daily_index của KHO
     CHÍNH (source = 'SSI-WS', payload cùng tên trường với securitiesSummary / indexSummary của SSI REST) để chuỗi xử lý
     tính đủ mọi kết quả trước 15:15 mà không phải chờ SSI công bố số liệu cuối ngày qua REST.
@@ -250,6 +258,7 @@ def promote(state: Dict) -> Optional[Dict]:
     import json
     from src.ssi_api.ssi_client import enrich_stock
     today = now_vn().date()
+    src_w = "NEO" if (state.get("_meta") or {}).get("source") == "NEO" else WS_SOURCE   # chốt từ NEO khi SSI đứt
     # Chỉ chốt khi luồng còn sống tới sau ATC: lệnh khớp cuối cùng phải sau 14:44 (máy ngủ / mất mạng giữa phiên → giá cũ,
     # KHÔNG ghi vào kho chính; chờ bản REST chính thức)
     last = max((str(t.get("trading_time", "")) for t in state.get("trade", {}).values()), default="")
@@ -277,7 +286,7 @@ def promote(state: Dict) -> Optional[Dict]:
                    "totalForeignSellValue": r.fs, "remainForeignRoom": r.remain, "totalForeignRoom": r.room,
                    "_provisional": "websocket"}
         payload = {k: (None if isinstance(v, float) and v != v else v) for k, v in payload.items()}
-        recs.append({"trade_date": today, "symbol": r.symbol, "source": WS_SOURCE, "loaded_at": ts,
+        recs.append({"trade_date": today, "symbol": r.symbol, "source": src_w, "loaded_at": ts,
                      "payload": json.dumps(enrich_stock(payload, m), ensure_ascii=False, default=_jsonnum)})
     irecs = []
     for r in idx.itertuples():
@@ -287,7 +296,7 @@ def promote(state: Dict) -> Optional[Dict]:
                    "totalMatch": r.vol, "totalMatchValue": r.tv, "open": r.open, "high": r.high, "low": r.low,
                    "_provisional": "websocket"}
         payload = {k: (None if v is pd.NA or (isinstance(v, float) and v != v) else v) for k, v in payload.items()}
-        irecs.append({"trade_date": today, "index_code": r.index_code, "source": WS_SOURCE, "loaded_at": ts,
+        irecs.append({"trade_date": today, "index_code": r.index_code, "source": src_w, "loaded_at": ts,
                       "payload": json.dumps(payload, ensure_ascii=False, default=_jsonnum)})
     db.upsert("raw_daily_stock", pd.DataFrame(recs))
     db.upsert("raw_daily_index", pd.DataFrame(irecs))

@@ -1,6 +1,6 @@
 # Danh sách nộp bài & đối chiếu đề (HK1 2026–2027, Gói phần mềm ứng dụng cho tài chính 1)
 
-Nguồn dữ liệu: **SSI FastConnect Data V3** – giảng viên cho phép dùng SSI thay/song song NEO API (đề, trang 1).
+Nguồn dữ liệu: **SSI FastConnect Data V3** – giảng viên cho phép dùng SSI thay/song song NEO API (đề, trang 1). Dự án dùng **cả hai**: SSI là nguồn chính, VPBankS NEO API (`src/neo_api/`) là nguồn dự phòng khi SSI đứt.
 Toàn bộ "NEO API" trong đề được hiểu là "API dữ liệu cốt lõi", ở đây là SSI.
 
 ## Tệp nộp (đề mục 10)

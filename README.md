@@ -29,7 +29,7 @@
 | **Vấn đề** | VN-Index thường biến động khác hẳn số đông cổ phiếu vì một nhóm nhỏ mã vốn hóa lớn chi phối; trong giai đoạn nâng hạng FTSE (công bố 08/10/2025, hiệu lực 21/09/2026), dòng vốn ngoại lại đổ vào/rút khỏi chính nhóm này. Nhà đầu tư nhìn chỉ số dễ đánh giá sai trạng thái thị trường và danh mục của mình. |
 | **Người dùng** | Nhà đầu tư cá nhân, chuyên viên phân tích, sinh viên tài chính |
 | **Giải pháp** | Đo **độ vênh** giữa chỉ số và cổ phiếu điển hình, **ai dẫn dắt** chỉ số, **khối ngoại có đứng sau** biến động không, tác động lên **danh mục theo dõi**; nghiên cứu sự kiện FTSE; chẩn đoán kỹ thuật; cảnh báo tự động |
-| **Dữ liệu** | SSI FastConnect V3: 7 endpoint REST + 4 kênh WebSocket; 2.717 phiên HOSE từ 04/01/2016, 492 mã; luồng trong phiên lưu vào bảng `raw_stream` |
+| **Dữ liệu** | **Nguồn chính** SSI FastConnect V3: 7 endpoint REST + 4 kênh WebSocket; 2.717 phiên HOSE từ 04/01/2016, 492 mã; luồng trong phiên lưu vào bảng `raw_stream`. **Nguồn dự phòng** VPBankS NEO API (`stockDetail`, `marketIndexDetail`): tự thay SSI trong phiên khi SSI đứt |
 | **Phương pháp** | Đóng góp điểm, độ vênh D, CR5, HHI, z-score, phân vị trượt; nghiên cứu sự kiện (CAR/CAAR, BMP, Kolari–Pynnönen), DiD, OLS Newey–West, hiệu chỉnh Holm; RSI, MACD, MA, cấu trúc đỉnh–đáy; biên dao động EWMA |
 | **Sản phẩm** | Web 10 trang · báo cáo PDF (Closing Report, Market Snapshot) · bot Telegram có cảnh báo tự động 2 phút/lần |
 
@@ -64,11 +64,12 @@ SSI FastConnect V3 ──► Thu thập ──────────► Chuẩ
                         src/data/updater     src/data/build_facts     contribution        event_study, did        src/bot/ (Telegram)
                         src/data/recorder_ssi  src/data/quality       foreign_flow        stats_tests, technical
                         src/data/live (phiên tạm tính)                sectors (ICB)       alerts, watchlist_impact
+VPBankS NEO (dự phòng) ► src/neo_api/ – chỉ dùng khi SSI đứt trong phiên
 ```
 
 | Lớp | Nhiệm vụ | Mô-đun |
 |---|---|---|
-| Thu thập | Gọi REST theo lô có giới hạn tần suất, thử lại; ghi luồng WebSocket cả sàn HOSE | `src/ssi_api/ssi_client.py`, `src/data/backfill.py`, `src/data/recorder_ssi.py` |
+| Thu thập | Gọi REST theo lô có giới hạn tần suất, thử lại; ghi luồng WebSocket cả sàn HOSE; SSI đứt → lấy số liệu phiên từ VPBankS NEO | `src/ssi_api/ssi_client.py`, `src/neo_api/neo_client.py`, `src/data/backfill.py`, `src/data/recorder_ssi.py` |
 | Chuẩn hóa / lưu trữ | Lưu JSON gốc (`raw_*`), tách cột theo từ điển dữ liệu, quy đổi thang giá, khử trùng lặp, kiểm tra chất lượng | `src/data/build_facts.py`, `src/data/quality.py`, `config/data_dictionary.yaml` |
 | Logic tài chính | Độ rộng, đóng góp điểm, dòng vốn ngoại, phân ngành ICB | `src/finance/` |
 | Phân tích | Chỉ báo hằng ngày, nghiên cứu sự kiện, DiD, kiểm định, chẩn đoán kỹ thuật, cảnh báo | `src/analytics/` |
@@ -109,6 +110,8 @@ Lần chạy đầu, kho `data/ffr.duckdb` được **tự dựng từ `data/sna
 | `SSI_BASE_URL`, `SSI_STREAM_URL` | Mặc định `https://api.ssi.com.vn`, `wss://stream.ssi.com.vn/ws/v3` | Không |
 | `TELEGRAM_BOT_TOKEN` | Token bot riêng, tạo bằng @BotFather (`/newbot`) | Để chạy bot |
 | `TELEGRAM_CHAT_IDS` | chat_id **quản trị viên**, cách nhau bằng dấu phẩy (lấy bằng @userinfobot): dùng mọi chức năng, sửa danh mục chung. Người khác vẫn dùng được bot ở **chế độ khách** (`telegram.guest_mode` trong settings.yaml) | Để chạy bot |
+| `NEO_USERNAME`, `NEO_PASSWORD` | Tài khoản VPBankS NEO API (nguồn **dự phòng**). Hệ thống tự đăng nhập `POST /auth/token` lấy JWT (sống 8 giờ) và tự lấy lại khi hết hạn | Không – thiếu thì chỉ dùng SSI |
+| `NEO_ACCESS_TOKEN`, `NEO_REFRESH_TOKEN` | Tùy chọn: dán sẵn JWT nếu không muốn lưu mật khẩu (hết hạn thì phải dán lại) | Không |
 | `LOG_LEVEL` | `INFO` (mặc định) / `DEBUG` | Không |
 
 ### 5.2. Tệp cấu hình trong `config/`
@@ -192,7 +195,7 @@ Bản công khai tự bật **chế độ công khai**: không gửi Telegram, k
 
 ## 7. Dữ liệu SSI FastConnect V3
 
-Nguồn dữ liệu thị trường **duy nhất** là SSI FastConnect V3. **Không dùng dữ liệu giả lập**; kho trống thì app chỉ mở trang Kết nối dữ liệu. Thông tin tham chiếu ngoài API (danh sách 27 mã và mốc FTSE) có ghi nguồn trong cấu hình.
+Nguồn dữ liệu thị trường **chính** là SSI FastConnect V3 (mọi số liệu lịch sử và số chính thức cuối ngày). **VPBankS NEO API** là **nguồn dự phòng** cho phiên hiện tại (mục 7.4). **Không dùng dữ liệu giả lập**; kho trống thì app chỉ mở trang Kết nối dữ liệu. Thông tin tham chiếu ngoài API (danh sách 27 mã và mốc FTSE) có ghi nguồn trong cấu hình.
 
 ### 7.1. Endpoint và luồng sử dụng
 
@@ -218,11 +221,22 @@ Nguồn dữ liệu thị trường **duy nhất** là SSI FastConnect V3. **Kh�
 | Tình huống | Cách xử lý |
 |---|---|
 | Giá trị thiếu | SSI trả `null` cho khối ngoại/thỏa thuận khi không có giao dịch → 0 nếu mã có khớp lệnh; phiên SSI bỏ trống khối ngoại toàn sàn → giữ NULL và tự tải lại ở lần sau; room mang giá trị phiên trước |
-| Dữ liệu lặp | Khóa chính `(trade_date, symbol, source)`; khử trùng theo nguồn ưu tiên (`SSI` REST > `SSI-WS` luồng) |
+| Dữ liệu lặp | Khóa chính `(trade_date, symbol, source)`; khử trùng theo nguồn ưu tiên (`SSI` REST > `SSI-WS` luồng > `NEO` dự phòng); khi có số SSI chính thức, dòng tạm tính `SSI-WS`/`NEO` bị thay |
 | Lỗi kiểu / đơn vị | Chuỗi số có dấu phân cách được chuẩn hóa; giá 0 → NULL; phiên SSI trả giá trị theo triệu đồng được quy đổi; giá đã điều chỉnh quyền được quy về cùng thang với tham chiếu |
 | Mất kết nối / đến muộn | Thử lại có giãn cách; điểm dừng (`checkpoints`) để tải tiếp; số liệu cuối ngày đến muộn được thay thế khi có |
 | Thông điệp bất thường | Lợi suất ngoài biên độ ±7% được ghi nhật ký; tin heartbeat/xác nhận đăng ký bị bỏ qua |
 | Múi giờ | Mọi dấu thời gian lưu và hiển thị theo **giờ Việt Nam (Asia/Ho_Chi_Minh, UTC+7)** |
+
+### 7.4. Nguồn dự phòng VPBankS NEO API
+
+| Nội dung | Chi tiết |
+|---|---|
+| Xác thực | `POST https://external.vpbanks.com.vn/auth/token` (username, password) → JWT; header bắt buộc `Authorization: Bearer`, `x-device`, `x-devicetype`; 401 → đăng nhập lại một lần |
+| Endpoint | `GET /neo-api/stock/stockDetail?marketCode=HOSE` (giá, KL, GTGD, khối ngoại mua/bán, room, trần/sàn/tham chiếu) · `GET /neo-api/market/marketIndexDetail?indexCode=ALL` (điểm, thay đổi, số mã tăng/giảm/trần/sàn, KL, GTGD) |
+| Khi nào dùng | (1) SSI WebSocket không kết nối được từ đầu phiên → cả phiên dựng số tạm tính từ NEO ~2 phút/lần; (2) luồng SSI im lặng > 120 giây → lượt dựng đó lấy NEO; (3) SSI vẫn lỗi lúc đóng cửa → chốt tạm bằng NEO. Số SSI chính thức về sau sẽ thay thế |
+| Giới hạn | 5 yêu cầu/giây (có bộ điều tốc); **IP phải được VPBankS đăng ký** – IP khác bị từ chối 401; NEO chỉ có số liệu phiên hiện tại nên không dùng cho lịch sử |
+| Hiển thị | Dòng dữ liệu gắn `source='NEO'`; thanh trạng thái ghi "nguồn dự phòng VPBankS NEO (SSI đang lỗi)"; NEO lỗi thì hệ thống vẫn chạy bằng SSI |
+| Kiểm tra kết nối | `python -m src.neo_api.neo_client` (in hạn token, VN-Index, số mã – không in token) |
 
 Kết quả kiểm tra ghi trong bảng `data_quality_log` (độ đầy đủ, đối chiếu số mã tăng/giảm với SSI, sai số tái lập chỉ số ε) và hiển thị ở trang *Kiểm chứng & dữ liệu*.
 
@@ -327,7 +341,7 @@ Bố cục: bìa + kết luận phiên · mục lục + tóm tắt điều hành
 
 ## 13. Bảo mật và sử dụng có trách nhiệm
 
-- Khóa SSI và token Telegram chỉ nằm trong `.env` (đã `.gitignore`); `.env.example` để trống; nhật ký che khóa bí mật.
+- Khóa SSI, tài khoản/token VPBankS NEO và token Telegram chỉ nằm trong `.env` (đã `.gitignore`); `.env.example` để trống; nhật ký che khóa bí mật.
 - **Không đặt lệnh**: hệ thống chỉ dùng API dữ liệu thị trường, không dùng chức năng tài khoản hay giao dịch.
 - Tôn trọng giới hạn tần suất SSI; dữ liệu thời gian thực qua WebSocket.
 - Mọi nhận định là mô tả thống kê; khuyến nghị chỉ ở cấp thị trường, kèm lời nhắc **không phải khuyến nghị đầu tư**.
@@ -347,6 +361,8 @@ Bố cục: bìa + kết luận phiên · mục lục + tóm tắt điều hành
 - Khối ngoại trong phiên: luồng chỉ gửi tin khi mã có giao dịch khối ngoại, nên khi bộ ghi bật sau 09:00 số khối ngoại tạm tính chỉ là **một phần** (thanh trạng thái ghi rõ giờ bật và số mã có số liệu); số đầy đủ có khi SSI công bố số cuối ngày.
 - Bản công khai cập nhật qua GitHub (≥ 2 phút/lần trong phiên, chỉ đẩy khi dữ liệu đổi; lần đẩy lỗi được gửi bù ở lần sau) – lịch sử git lớn dần; về lâu dài nên chuyển phần dữ liệu cập nhật sang kho lưu trữ đám mây.
 - Phiên tạm tính từ WebSocket chỉ đầy đủ khi bộ ghi chạy từ đầu phiên; máy tắt trong giờ giao dịch thì mất phần luồng đó (bản REST chính thức vẫn được tải sau).
+- Phân tích chuyên sâu (đóng góp điểm, độ vênh, khối ngoại theo mã) chỉ trên HOSE vì câu hỏi nghiên cứu là VN-Index và rổ FTSE; HNX/UPCoM chỉ hiển thị điểm chỉ số. Hướng phát triển: bộ chọn sàn HNX/UPCoM cho trang Ra-đa khối ngoại.
+- NEO chỉ là nguồn dự phòng trong phiên (không có lịch sử) và phụ thuộc IP đã đăng ký với VPBankS.
 - SSI FastConnect không cung cấp định giá (P/E, P/B) hay số liệu vĩ mô nên hệ thống không dùng.
 - Số mã tăng/giảm có thể lệch vài mã so với SSI vì SSI đếm cả CCQ/ETF.
 - Số cuối ngày SSI REST công bố ngay sau đóng cửa có thể còn được SSI điều chỉnh → hệ thống tự tải lại phiên gần nhất sau 18:00. Điểm UPCoM-Index từ REST của SSI lệch bảng giá iBoard vài phần mười điểm (dữ liệu gốc của SSI); UPCoM chỉ hiển thị tham khảo, phân tích dùng HOSE.
@@ -362,6 +378,7 @@ Bố cục: bìa + kết luận phiên · mục lục + tóm tắt điều hành
 ├── config/                settings.yaml · data_dictionary.yaml · ftse_universe.csv · events.csv · stock_groups.csv · control_group.csv
 ├── src/
 │   ├── ssi_api/           ssi_client.py (REST, giới hạn tần suất, thử lại) · base_provider.py
+│   ├── neo_api/           neo_client.py (VPBankS NEO – nguồn dự phòng)
 │   ├── data/              backfill · updater · autoupdate · recorder_ssi · live · build_facts · quality · rebuild_all · database · schema.sql
 │   ├── finance/           breadth · contribution · foreign_flow · domestic · sectors (ICB)
 │   ├── analytics/         pipeline · event_study · did · stats_tests · technical · diagnosis · outlook · alerts · watchlist_impact · narrative
@@ -387,6 +404,7 @@ Bố cục: bìa + kết luận phiên · mục lục + tóm tắt điều hành
 | Web báo "Chưa có phiên tạm tính" trong giờ giao dịch | Chờ 1–2 phút; xem `logs/job_recorder.log`; kiểm tra khóa SSI trên trang Kiểm chứng & dữ liệu › Kết nối |
 | Dữ liệu chưa có phiên hôm nay sau giờ đóng cửa | SSI công bố số cuối ngày muộn; hệ thống tự tải khi có. Tải ngay: `python -m src.data.updater` |
 | SSI trả 401/403 | Khóa sai hoặc chưa được cấp quyền Market Data |
+| NEO đăng nhập được nhưng lấy dữ liệu báo 401 "Unauthorized access" | IP mạng hiện tại không nằm trong danh sách IP VPBankS đã đăng ký cho tài khoản (IP nhà mạng có thể đổi) → cập nhật IP với VPBankS; trong lúc đó hệ thống vẫn chạy bằng SSI |
 | Bot không trả lời | Máy tác giả phải đang chạy bot (`python -m src.bot.bot` hoặc tác vụ "FTSE Flow Radar - Bot"); `telegram.guest_mode: true` để người lạ dùng được; lỗi *Conflict* = có tiến trình bot khác dùng cùng token |
 | "Đang có tiến trình cập nhật khác" | Một lần cập nhật đang chạy; khóa quá 3 giờ tự gỡ |
 | Closing Report không xuất | Trong phiên chỉ xuất được Market Snapshot; sau 15:00 chờ SSI công bố số đóng cửa. Lý do cụ thể hiện trên trang Báo cáo PDF |

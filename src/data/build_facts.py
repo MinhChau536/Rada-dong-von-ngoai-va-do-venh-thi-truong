@@ -33,7 +33,8 @@ INT_INDEX = ["advances", "declines", "no_changes", "ceilings", "floors"]
 def source_priority() -> List[str]:
     # SSI FastConnect V3: "SSI" = REST (chính thức) ưu tiên trên "SSI-WS" = phiên chốt từ luồng WebSocket lúc 15:05
     # (src/data/live.promote) – cùng một nhà cung cấp, bản REST thay thế bản tạm tính khi SSI công bố số cuối ngày.
-    return ["SSI", "SSI-WS"]
+    # "NEO" = số chốt từ VPBankS NEO khi SSI đứt cả ngày – ưu tiên thấp nhất, bản SSI có sau sẽ thay thế.
+    return ["SSI", "SSI-WS", "NEO"]
 
 
 _THOUSANDS = re.compile(r"^-?\d{1,3}(,\d{3})+(\.\d+)?$")

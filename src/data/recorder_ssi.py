@@ -155,6 +155,61 @@ class Recorder:
             db.set_source_status("SSI", "ok", "Luồng WebSocket SSI hoạt động trở lại")
 
 
+_NEO: Dict = {"client": None}
+
+
+def neo_state() -> Optional[Dict]:
+    """Số liệu phiên hiện tại từ VPBankS NEO (dự phòng khi SSI đứt) ở dạng trạng thái luồng; None nếu chưa cấu hình/lỗi."""
+    if not bool(get("neo.enabled", True)):
+        return None
+    from src.neo_api import neo_client as nc
+    if not nc.configured():
+        return None
+    try:
+        c = _NEO["client"] or nc.NEOClient()
+        _NEO["client"] = c
+        prev = db.query_df("SELECT symbol, close FROM fact_daily_stock WHERE trade_date = "
+                           "(SELECT MAX(trade_date) FROM fact_daily_stock)")
+        st = c.snapshot_state(dict(zip(prev["symbol"], prev["close"])) if not prev.empty else None)
+        if len(st.get("trade", {})) < 50 or "VNINDEX" not in st.get("indexsummary", {}):
+            log.warning("NEO trả quá ít dữ liệu (%d mã) – chưa dùng được", len(st.get("trade", {})))
+            return None
+        db.set_source_status("NEO", "ok", f"NEO dự phòng: {len(st['trade'])} mã HOSE")
+        return st
+    except Exception as exc:  # noqa: BLE001 – dự phòng lỗi không làm dừng bộ ghi
+        log.warning("Nguồn dự phòng NEO lỗi: %s", exc)
+        try:
+            db.set_source_status("NEO", "error", str(exc)[:200])
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
+
+def _neo_session() -> Dict:
+    """SSI WebSocket không kết nối được: cả phiên dựng số tạm tính từ NEO (~2 phút/lần), 15:05 chốt phiên bằng NEO."""
+    from src.data import live
+    every = float(get("stream.live_build_sec", 120))
+    db.set_source_status("SSI", "error", "Không kết nối được SSI WebSocket – đang dùng VPBankS NEO dự phòng")
+    log.warning("SSI WebSocket không kết nối được – chuyển sang VPBankS NEO cho phiên hôm nay")
+    n, last = 0, None
+    while in_recorder_window():
+        st = neo_state()
+        if st and in_session():
+            try:
+                if live.build(st):
+                    n += 1
+                    _publish_live()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Dựng phiên tạm tính từ NEO lỗi: %s", exc)
+        last = st or last
+        time.sleep(every)
+    if now_vn().strftime("%H:%M") >= get("session.close", "15:00"):
+        st = neo_state() or last
+        if st:
+            close_from_stream(st)
+    return {"messages": 0, "source": "NEO", "builds": n}
+
+
 def _sdk():
     try:
         from ssi_sdk import Auth, Config, Stream  # type: ignore
@@ -185,6 +240,22 @@ def run(seconds: Optional[float] = None, symbols: Optional[List[str]] = None) ->
     cfg = Config(api_key=env("SSI_API_KEY"), api_secret=env("SSI_API_SECRET"), api_url=ssi_base_url(),
                  streaming_url=ssi_stream_url(), log_level=env("LOG_LEVEL", "INFO") or "INFO")
     t_end = time.monotonic() + seconds if seconds else None
+    try:
+        return _run_stream(Auth, Stream, cfg, rec, syms, symbols, seconds, t_end)
+    except Exception as exc:  # noqa: BLE001 – SSI đứt hẳn (xác thực/kết nối) → dự phòng NEO
+        log.warning("Luồng SSI lỗi: %s", exc)
+        if seconds is None and symbols is None and in_recorder_window():
+            from src.neo_api import neo_client as nc
+            if bool(get("neo.enabled", True)) and nc.configured():
+                out = _neo_session()
+                _keep_awake(False)
+                post_close_update()
+                return out
+        raise
+
+
+def _run_stream(Auth, Stream, cfg, rec, syms, symbols, seconds, t_end) -> Dict:
+    """Ghi luồng SSI WebSocket (phần thân cũ của run)."""
     with Auth(cfg) as auth:
         auth.authenticate()                                   # dữ liệu thị trường: không cần OTP
         with Stream(auth) as stream:
@@ -218,7 +289,10 @@ def run(seconds: Optional[float] = None, symbols: Optional[List[str]] = None) ->
                 try:
                     from src.data import live
                     if force or in_session():
-                        if live.build(rec.snapshot()):
+                        state = rec.snapshot()
+                        if rec.degraded:                  # SSI im lặng > silence_sec → lượt này lấy số liệu từ NEO
+                            state = neo_state() or state
+                        if live.build(state):
                             _publish_live()
                 except Exception as exc:  # noqa: BLE001 – lượt sau thử lại
                     log.warning("Dựng phiên tạm tính lỗi: %s", exc)
@@ -248,7 +322,10 @@ def run(seconds: Optional[float] = None, symbols: Optional[List[str]] = None) ->
                         builder.join(timeout=120)
                     _build(force=True)
                     if now_vn().strftime("%H:%M") >= get("session.close", "15:00"):
-                        close_from_stream(rec.snapshot())  # chốt phiên vào kho chính → đủ kết quả trước 15:15
+                        state = rec.snapshot()
+                        if rec.degraded:                  # SSI im lặng tới cuối phiên → chốt bằng NEO nếu có
+                            state = neo_state() or state
+                        close_from_stream(state)  # chốt phiên vào kho chính → đủ kết quả trước 15:15
                 try:
                     s.disconnect()
                 except Exception:  # noqa: BLE001

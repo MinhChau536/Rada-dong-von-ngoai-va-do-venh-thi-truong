@@ -7,6 +7,7 @@ không giữ khóa tệp lâu. Ghi bảng bằng pandas DataFrame (đăng ký t�
 from __future__ import annotations
 
 import contextlib
+import os
 import threading
 import time
 from pathlib import Path
@@ -115,6 +116,18 @@ def refresh_from_snapshot() -> bool:
         return False
 
 
+def _duck_config() -> dict:
+    """Bản công khai (Streamlit Cloud): giới hạn RAM và số luồng của DuckDB để app không vượt hạn mức bộ nhớ của máy chủ.
+    Máy cá nhân giữ mặc định (cấu hình phải giống nhau cho mọi kết nối cùng tệp trong một tiến trình)."""
+    from src.common.config import public_mode
+    if not public_mode():
+        return {}
+    return {"memory_limit": os.getenv("FFR_DUCKDB_MEM", "400MB"), "threads": "2"}
+
+
+_CFG = _duck_config()
+
+
 @contextlib.contextmanager
 def connect(read_only: bool = False, path: Optional[Path] = None, retries: int = 5) -> Iterator[duckdb.DuckDBPyConnection]:
     if path is None:
@@ -128,7 +141,7 @@ def connect(read_only: bool = False, path: Optional[Path] = None, retries: int =
             try:
                 if read_only and not Path(p).exists():
                     read_only = False  # lần đầu: tạo tệp
-                con = duckdb.connect(p, read_only=read_only)
+                con = duckdb.connect(p, read_only=read_only, config=_CFG)
                 break
             except (duckdb.IOException, duckdb.ConnectionException) as exc:  # tệp đang bị khóa → chờ ngắn rồi thử lại
                 last_exc = exc

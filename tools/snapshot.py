@@ -77,6 +77,17 @@ def export(db: Optional[Path] = None, out: Path = SNAP) -> Dict:
     return man
 
 
+def _lowmem(con) -> None:
+    """Giới hạn RAM khi dựng kho: DuckDB mặc định dùng tới 80% RAM MÁY CHỦ – trên Streamlit Cloud vượt hạn mức của app
+    (đo được đỉnh ~1,8 GB khi nạp gói Parquet) và bị hệ thống tắt. Vượt giới hạn thì DuckDB ghi tạm ra đĩa."""
+    import os
+    import tempfile
+    con.execute(f"SET memory_limit = '{os.getenv('FFR_DUCKDB_MEM', '400MB')}'")
+    con.execute("SET threads = 2")
+    con.execute("SET preserve_insertion_order = false")
+    con.execute(f"SET temp_directory = '{Path(tempfile.gettempdir()).as_posix()}/ffr_duckdb_tmp'")
+
+
 def restore(db: Optional[Path] = None, src: Path = SNAP, force: bool = False) -> bool:
     from src.common.config import db_path
     db = Path(db or db_path())
@@ -90,6 +101,7 @@ def restore(db: Optional[Path] = None, src: Path = SNAP, force: bool = False) ->
     tmp = db.with_suffix(".restoring")
     tmp.unlink(missing_ok=True)
     con = duckdb.connect(str(tmp))
+    _lowmem(con)
     con.execute((ROOT / "src" / "data" / "schema.sql").read_text(encoding="utf-8"))
     have = {r[0] for r in con.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = 'main'").fetchall()}
     for t, info in man["tables"].items():
@@ -209,6 +221,7 @@ def restore_live(out: Optional[Path] = None) -> bool:
     tmp = out.with_name(out.stem + "_restoring.duckdb")
     tmp.unlink(missing_ok=True)
     con = duckdb.connect(str(tmp))
+    _lowmem(con)
     for t, i in man["tables"].items():
         con.execute(f"CREATE TABLE {_q(t)} AS SELECT * FROM read_parquet('{(LIVE_SNAP / i['file']).as_posix()}')")
     con.close()

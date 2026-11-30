@@ -14,6 +14,7 @@ from src.app.components import charts, status_bar
 from src.app.components import widgets as W
 from src.app.components.states import empty, safe_block
 from src.app.components.ui import colored, esc, header, kpi, md, pal, plot, table_html
+from src.app.theme import color_for
 from src.common import fmt
 from src.common.config import get
 from src.finance.breadth import SESSION_TYPES
@@ -34,12 +35,16 @@ def waterfalls(date) -> None:
     day = da.daily().set_index("trade_date").loc[date]
     top = st_day.reindex(st_day["C"].abs().sort_values(ascending=False).index).head(10)
     rest = st_day["C"].sum() - top["C"].sum()
-    t1, t2 = st.tabs(["Theo mã", "Theo ngành"])
+    pos = st_day[st_day["C"] > 0].nlargest(10, "C")
+    neg = st_day[st_day["C"] < 0].nsmallest(10, "C").sort_values("C", ascending=False)
+    rest = st_day["C"].sum() - pos["C"].sum() - neg["C"].sum()
+    t1, t2 = st.tabs(["10 mã đẩy lên · 10 mã kéo xuống", "Theo ngành"])
     with t1:
-        names = top["symbol"].tolist() + ["Còn lại", "ε"]
-        vals = top["C"].tolist() + [rest, day["eps"]]
-        plot(charts.waterfall(names, vals, p), "p2_wf_stock")
-        st.caption(f"Top 10 mã theo |C| + phần còn lại + sai số tái lập ε = ΔVN-Index {fmt.num(day['dI'], 2, True)} điểm.")
+        plot(W._impact_fig(pd.concat([pos, neg]), 400), "p2_wf_stock")
+        md(f'<div class="tc-row"><span>10 mã đẩy lên <b style="color:{p["up"]}">{fmt.num(pos["C"].sum(), 2, True)}</b></span>'
+           f'<span>10 mã kéo xuống <b style="color:{p["down"]}">{fmt.num(neg["C"].sum(), 2, True)}</b></span>'
+           f'<span>Các mã còn lại <b>{fmt.num(rest, 2, True)}</b> · sai số ε <b>{fmt.num(day["eps"], 2, True)}</b></span>'
+           f'<span>= ΔVN-Index <b style="color:{color_for(day["dI"], p)}">{fmt.num(day["dI"], 2, True)} điểm</b></span></div>')
     with t2:
         sec = st_day.groupby("sector")["C"].sum().sort_values(key=abs, ascending=False)
         plot(charts.waterfall(sec.index.tolist() + ["ε"], sec.tolist() + [day["eps"]], p), "p2_wf_sector")
@@ -70,12 +75,12 @@ def contrib_table(date) -> None:
     s = s[s["is_valid"]]
     tot = s["C"].abs().sum() or 1
     top = s.reindex(s["C"].abs().sort_values(ascending=False).index).head(15)
-    # 7 cột, ngành được xuống dòng: bản 8 cột (thêm % tổng |C|) tràn thẻ nửa trang và che cột NN ròng
     rows = [[f'<span class="ffr-sym">{r.symbol}</span>', esc(r.sector), fmt.price(r.close), colored(r.ret, fmt.pct(r.ret * 100)),
-             fmt.num(r.w * 100, 2, False, "%"),
-             colored(r.C, fmt.num(r.C, 2, True)) + f'<br><small style="opacity:.7">{fmt.num(abs(r.C) / tot * 100, 1, False, "%")} tổng |C|</small>',
-             colored(r.net_flow, fmt.num(r.net_flow / 1e9, 1, True))] for r in top.itertuples()]
-    md(table_html(["Mã", "Ngành", "Giá", "%", "Tỷ trọng VNI", "Đóng góp (điểm)", "NN ròng (tỷ)"], rows, left=(0, 1)))
+             fmt.num(r.w * 100, 2, False, "%"), colored(r.C, f"<b>{fmt.num(r.C, 2, True)}</b>"),
+             fmt.num(abs(r.C) / tot * 100, 1, False, "%"), colored(r.net_flow, fmt.num(r.net_flow / 1e9, 1, True))]
+            for r in top.itertuples()]
+    md(table_html(["Mã", "Ngành", "Giá", "% giá", "Tỷ trọng VNI", "Đóng góp (điểm)", "% tổng |đóng góp|", "NN ròng (tỷ)"], rows,
+                  left=(0, 1)))
     st.caption("Tỷ trọng VNI = vốn hóa đầu phiên / tổng vốn hóa rổ VN-Index (xấp xỉ từ số cổ phiếu niêm yết nên điểm đóng góp là "
                "ƯỚC TÍNH; sai số ε trung vị ≈ 0,34 điểm). Dòng phụ = mức ảnh hưởng của mã trong tổng đóng góp tuyệt đối của phiên.")
 
@@ -141,11 +146,11 @@ def render() -> None:
     t1, t2, t3 = st.tabs(["Mã kéo chỉ số", "Độ vênh qua thời gian", "Chỉ số phụ thuộc mã lớn"])
 
     with t1:                                                  # ai kéo chỉ số trong phiên đã chọn
-        c1, c2 = st.columns([0.85, 1.3], gap="small")
-        with c1, W.card("p2_wf"):
-            W.title("Thác nước đóng góp điểm", f"Phiên {date:%d/%m/%Y} · tổng đóng góp + sai số = mức thay đổi VN-Index")
+        with W.card("p2_wf"):
+            W.title("Cổ phiếu tác động tới VN-Index", f"Phiên {date:%d/%m/%Y} · 10 mã đẩy chỉ số lên và 10 mã kéo xuống mạnh nhất "
+                    "(điểm đóng góp) · đẩy lên + kéo xuống + còn lại + sai số = mức thay đổi VN-Index")
             waterfalls(date)
-        with c2, W.card("p2_ctab"):
+        with W.card("p2_ctab"):
             W.title("Bảng đóng góp điểm chi tiết", f"Top 15 mã theo |đóng góp| · phiên {date:%d/%m/%Y}")
             contrib_table(date)
         with W.card("p2_gtab"):

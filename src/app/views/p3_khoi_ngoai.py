@@ -131,6 +131,8 @@ def render() -> None:
             W.w_foreign_top(D)
         with c2, W.card("p3_flow"):
             W.w_foreign_flow(D)
+        with W.card("p3_intraday"):
+            W.w_foreign_intraday(D)
         s_ = da.stock_day(date)
         s_ = s_[s_["is_valid"]]
         md(f'<div class="ffr-lead">{esc(narrative.foreign_summary(x, s_.nlargest(5, "net_flow"), s_.nsmallest(5, "net_flow")))} '

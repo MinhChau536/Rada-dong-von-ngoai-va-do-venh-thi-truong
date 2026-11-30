@@ -289,9 +289,10 @@ def w_breadth(D: Dict) -> None:
 
 # ── 8. Ngành ─────────────────────────────────────────────────────────────────
 @safe_block("ngành")
-def w_sectors(D: Dict) -> None:
+def w_sectors(D: Dict, with_title: bool = True) -> None:
     p = pal()
-    title("Biến động ngành", "HOSE · lợi suất bình quân theo vốn hóa")
+    if with_title:
+        title("Biến động ngành", "HOSE · lợi suất bình quân theo vốn hóa")
     dates = sorted(D["range"]["trade_date"].unique())
     tabs = st.tabs(["1 phiên", "5 phiên", "20 phiên"])
     for tab, n in zip(tabs, (1, 5, 20)):
@@ -322,3 +323,157 @@ def w_map(D: Dict) -> None:
     fig = charts.treemap(snap, pal())
     fig.update_layout(height=520)
     plot(fig, "tc_map")
+
+
+# ── 10. Độ sâu thị trường (phân phối % thay đổi giá) ─────────────────────────
+DEPTH_LABELS = ["Sàn", "≤ −5%", "−5 → −3%", "−3 → −1%", "−1 → 0%", "0%", "0 → 1%", "1 → 3%", "3 → 5%", "≥ 5%", "Trần"]
+
+
+def depth_counts(v: pd.DataFrame) -> List[int]:
+    """Số mã theo mức thay đổi giá: sàn | ≤−5 | (−5,−3] | (−3,−1] | (−1,0) | 0 | (0,1) | [1,3) | [3,5) | ≥5 | trần."""
+    r = v["ret"] * 100
+    ce, fl = v["is_ceiling"].fillna(False).astype(bool), v["is_floor"].fillna(False).astype(bool)
+    m = ~ce & ~fl & r.notna()
+    z = r.abs() < 1e-9
+    return [int(fl.sum()), int((m & (r <= -5)).sum()), int((m & (r > -5) & (r <= -3)).sum()),
+            int((m & (r > -3) & (r <= -1)).sum()), int((m & (r > -1) & ~z & (r < 0)).sum()), int((m & z).sum()),
+            int((m & ~z & (r > 0) & (r < 1)).sum()), int((m & (r >= 1) & (r < 3)).sum()), int((m & (r >= 3) & (r < 5)).sum()),
+            int((m & (r >= 5)).sum()), int(ce.sum())]
+
+
+@safe_block("độ sâu thị trường")
+def w_depth(D: Dict) -> None:
+    p = pal()
+    v = D["stock"][D["stock"]["is_valid"]]
+    title("Độ sâu thị trường", f"Số mã HOSE theo mức thay đổi giá · phiên {D['date']:%d/%m/%Y}")
+    counts = depth_counts(v)
+    colors = [p["floor"]] + [p["down"]] * 4 + [p["ref"]] + [p["up"]] * 4 + [p["ceiling"]]
+    fig = go.Figure(go.Bar(x=DEPTH_LABELS, y=counts, marker_color=colors, text=counts, textposition="outside",
+                           cliponaxis=False, hovertemplate="%{x}: %{y} mã<extra></extra>"))
+    _fig(fig, 300)
+    fig.update_xaxes(type="category", tickfont=dict(size=10.5), tickangle=-35)
+    fig.update_yaxes(showticklabels=False, showgrid=False, range=[0, max(counts or [1]) * 1.18])
+    plot(fig, "tc_depth")
+    down, up = sum(counts[:5]), sum(counts[6:])
+    md(f'<div class="tc-row"><span style="color:{p["down"]}">Mã giảm: <b>{down}</b></span>'
+       f'<span style="color:{p["ref"]}">Đứng giá: <b>{counts[5]}</b></span>'
+       f'<span style="color:{p["up"]}">Mã tăng: <b>{up}</b></span></div>')
+
+
+# ── 11. Độ rộng trong phiên + nhiều phiên ────────────────────────────────────
+def _stack_breadth(x, up, unch, down, h: int, dates: bool) -> go.Figure:
+    p = pal()
+    tot = (up + unch + down).replace(0, np.nan)
+    fig = go.Figure()
+    for y, name, c in ((down, "Giảm giá", p["down"]), (unch, "Đứng giá", "#FACC15"), (up, "Tăng giá", p["up"])):
+        fig.add_scatter(x=x, y=y / tot * 100, name=name, stackgroup="one", mode="lines", line=dict(width=0.5, color=c),
+                        fillcolor=c, hovertemplate="%{y:.0f}%<extra>" + name + "</extra>")
+    _fig(fig, h, dates=dates, showlegend=True, legend=dict(orientation="h", y=-0.2, x=0))
+    fig.update_yaxes(range=[0, 100], ticksuffix="%")
+    return fig
+
+
+@safe_block("độ rộng")
+def w_breadth2(D: Dict) -> None:
+    """Độ rộng: tab 1 diễn biến trong phiên (theo phút, từ luồng SSI), tab 2 nhiều phiên."""
+    title("Độ rộng thị trường", "Tỷ lệ số mã giảm / đứng / tăng · HOSE")
+    it = da.intraday_flow(D["date"])
+    t1, t2 = st.tabs(["Trong phiên", "40 phiên"])
+    with t1:
+        if len(it) >= 10:
+            fig = _stack_breadth(it["ts"], it["n_up"].astype(float), it["n_unch"].astype(float),
+                                 it["n_down"].astype(float), 262, False)
+            fig.update_xaxes(tickformat="%H:%M", hoverformat="%H:%M", rangebreaks=[dict(bounds=[11.5, 13], pattern="hour")])
+            plot(fig, "tc_br_in")
+            last = it.iloc[-1]
+            md(f'<div class="tc-note">Lúc {last["ts"]:%H:%M}: {int(last["n_up"])} tăng · {int(last["n_unch"])} đứng · '
+               f'{int(last["n_down"])} giảm (bản tin chỉ số SSI).</div>')
+        else:
+            md('<div class="tc-note">Phiên này chưa có chuỗi trong phiên (chỉ có khi bộ ghi luồng SSI chạy trong giờ '
+               'giao dịch). Xem tab "40 phiên".</div>')
+    with t2:
+        h = D["hist"].tail(40)
+        plot(_stack_breadth(h["trade_date"], h["n_up"], h["n_unch"], h["n_down"], 262, True), "tc_br40")
+        x = D["day"]
+        md(f'<div class="tc-row"><span>Tỷ lệ mã tăng phiên này <b>{fmt.num(x["pct_up"], 0)}%</b></span>'
+           f'<span>TB 20 phiên <b>{fmt.num(D["hist"]["pct_up"].tail(20).mean(), 0)}%</b></span></div>')
+
+
+# ── 12. Cổ phiếu tác động tới chỉ số (xếp hạng đầy đủ, kiểu bảng điện) ─────────
+def _impact_fig(df: pd.DataFrame, h: int = 380) -> go.Figure:
+    p = pal()
+    ret = (df["ret"] * 100) if "ret" in df else pd.Series(np.nan, index=df.index)
+    fig = go.Figure(go.Bar(x=df["symbol"], y=df["C"], marker_color=[color_for(c, p) for c in df["C"]],
+                           text=df["symbol"], textposition="outside", cliponaxis=False, textfont=dict(size=12.5),
+                           customdata=np.c_[df["C"], ret],
+                           hovertemplate="<b>%{x}</b><br>Đóng góp %{customdata[0]:+.2f} điểm"
+                                         "<br>Giá %{customdata[1]:+.2f}%<extra></extra>"))
+    _fig(fig, h)
+    span = float(df["C"].abs().max() or 1) * 1.25
+    fig.update_yaxes(range=[-span, span], zeroline=True, zerolinecolor="#94A3B8", title_text="điểm")
+    fig.update_xaxes(type="category", showticklabels=False)
+    return fig
+
+
+@safe_block("cổ phiếu tác động tới chỉ số")
+def w_impact(D: Dict, n: int = 10) -> None:
+    p = pal()
+    v = D["stock"][D["stock"]["is_valid"]]
+    x = D["day"]
+    title("Cổ phiếu tác động tới VN-Index",
+          f"{n} mã kéo tăng và {n} mã kéo giảm mạnh nhất · điểm đóng góp vào thay đổi chỉ số")
+    t1, t2 = st.tabs(["Phiên đã chọn", "Cộng dồn 20 phiên"])
+    with t1:
+        pos = v[v["C"] > 0].nlargest(n, "C")
+        neg = v[v["C"] < 0].nsmallest(n, "C").sort_values("C", ascending=False)
+        df = pd.concat([pos, neg])
+        if df.empty:
+            md('<div class="tc-note">Không có dữ liệu đóng góp cho phiên này.</div>')
+        else:
+            plot(_impact_fig(df), "tc_impact")
+            md(f'<div class="tc-row"><span>Thay đổi VN-Index <b style="color:{color_for(x["dI"], p)}">'
+               f'{fmt.num(x["dI"], 2, True)} điểm</b></span>'
+               f'<span>{len(pos)} mã kéo tăng <b style="color:{p["up"]}">{fmt.num(pos["C"].sum(), 2, True)}</b></span>'
+               f'<span>{len(neg)} mã kéo giảm <b style="color:{p["down"]}">{fmt.num(neg["C"].sum(), 2, True)}</b></span>'
+               f'<span>5 mã lớn nhất tạo <b>{fmt.frac_pct(x["CR5"], 0)}</b> biến động (CR5)</span></div>')
+    with t2:
+        dates = sorted(D["range"]["trade_date"].unique())
+        l20 = outlook.cum_leaders(D["range"], dates, n).sort_values("C", ascending=False)
+        plot(_impact_fig(l20), "tc_impact20")
+        md(f'<div class="tc-note">Tổng điểm đóng góp cộng dồn {len(dates)} phiên gần nhất '
+           f'({pd.Timestamp(dates[0]):%d/%m} – {pd.Timestamp(dates[-1]):%d/%m}).</div>')
+
+
+# ── 13. Cung – cầu khối ngoại trong phiên ────────────────────────────────────
+@safe_block("khối ngoại trong phiên")
+def w_foreign_intraday(D: Dict) -> None:
+    p = pal()
+    title("Cung – cầu khối ngoại trong phiên", f"HOSE · giá trị mua / bán lũy kế theo thời gian · phiên {D['date']:%d/%m/%Y}")
+    it = da.intraday_flow(D["date"])
+    it = it.dropna(subset=["fb", "fs"]) if not it.empty else it
+    if len(it) < 3:
+        md('<div class="tc-note">Phiên này chưa có chuỗi khối ngoại trong phiên – chuỗi ghi ~2 phút/lần khi bộ ghi '
+           'luồng SSI chạy trong giờ giao dịch (từ phiên 01/12/2026).</div>')
+        return
+    fb, fs = it["fb"] / 1e9, it["fs"] / 1e9
+    net = fb - fs
+    step = net.diff().fillna(net)
+    fig = go.Figure()
+    fig.add_scatter(x=it["ts"], y=fb, name="Mua lũy kế", fill="tozeroy", mode="lines",
+                    line=dict(color=p["up"], width=1.5), hovertemplate="%{y:,.1f} tỷ<extra>Mua</extra>")
+    fig.add_scatter(x=it["ts"], y=-fs, name="Bán lũy kế", fill="tozeroy", mode="lines", customdata=fs,
+                    line=dict(color=p["down"], width=1.5), hovertemplate="%{customdata:,.1f} tỷ<extra>Bán</extra>")
+    fig.add_bar(x=it["ts"], y=step, name="Ròng từng lượt (~2 phút)", marker_color=[color_for(s, p) for s in step],
+                opacity=.9, hovertemplate="%{y:+,.1f} tỷ<extra>Ròng trong lượt</extra>")
+    fig.add_scatter(x=it["ts"], y=net, name="Ròng lũy kế", mode="lines", line=dict(color="#F59E0B", width=2.5),
+                    hovertemplate="%{y:+,.1f} tỷ<extra>Ròng lũy kế</extra>")
+    _fig(fig, 330, showlegend=True, legend=dict(orientation="h", y=-0.18, x=0))
+    fig.update_xaxes(tickformat="%H:%M", hoverformat="%H:%M", rangebreaks=[dict(bounds=[11.5, 13], pattern="hour")])
+    fig.update_yaxes(title_text="tỷ đồng", zeroline=True, zerolinecolor="#94A3B8")
+    plot(fig, "tc_ff_in")
+    last = it.iloc[-1]
+    note = "" if bool(last.get("foreign_full")) else (" · <i>bộ ghi bật giữa phiên: giao dịch trước lúc bật chưa có, số đầy đủ "
+                                                       "khi SSI công bố cuối ngày</i>")
+    md(f'<div class="tc-row"><span>Lúc {last["ts"]:%H:%M}: mua <b>{fmt.num(fb.iloc[-1], 0)} tỷ</b> · bán '
+       f'<b>{fmt.num(fs.iloc[-1], 0)} tỷ</b></span><span>Ròng <b style="color:{color_for(net.iloc[-1], p)}">'
+       f'{fmt.num(net.iloc[-1], 1, True)} tỷ</b>{note}</span></div>')

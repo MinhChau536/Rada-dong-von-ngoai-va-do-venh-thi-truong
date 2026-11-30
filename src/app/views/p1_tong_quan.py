@@ -3,8 +3,9 @@ Trang 1 – Tổng quan thị trường: chỉ những gì cốt lõi, đi từ 
 
   Toàn thị trường : 4 thẻ chỉ số (HOSE, VN30, HNX, UPCoM) → [biểu đồ chỉ số | so sánh hiệu suất] (tab)
   Phiên này – HOSE: tóm tắt phiên (độ vênh, CR5, khối ngoại, loại phiên + một câu kết luận)
-                    → [nhóm dẫn dắt VN-Index | top khối ngoại mua/bán ròng] → cổ phiếu nổi bật
-                    → [thanh khoản | biến động ngành] → bản đồ thị trường
+                    → [độ sâu | độ rộng (trong phiên / 40 phiên) | thanh khoản]
+                    → cổ phiếu tác động tới VN-Index (10 kéo tăng + 10 kéo giảm)
+                    → [top khối ngoại | cổ phiếu nổi bật & biến động ngành (tab)] → bản đồ thị trường
   Danh mục        : dải mã watchlist.
 Phân tích sâu nằm ở trang riêng (Chẩn đoán, Dẫn dắt & độ vênh, Ra-đa khối ngoại) – trang này không lặp lại.
 """
@@ -346,30 +347,37 @@ def render() -> None:
         with t2:
             render_performance(data)
     # ── B. Phiên này trên HOSE: tóm tắt → ai dẫn dắt → khối ngoại → chi tiết ──
-    _scope("Phiên này trên HOSE", "Tóm tắt → mã dẫn dắt và khối ngoại → cổ phiếu nổi bật → ngành")
+    _scope("Phiên này trên HOSE", "Tóm tắt → độ sâu, độ rộng, thanh khoản → mã tác động chỉ số → khối ngoại, cổ phiếu nổi bật, ngành")
     with W.card("p1_trend"):
         W.title("Tóm tắt phiên", "Chỉ số có phản ánh số đông cổ phiếu không, ai dẫn dắt, khối ngoại làm gì")
         render_trend_quality(data)
         render_conclusion(data)
-    c1, c2 = st.columns(2, gap="small")
-    with c1, W.card("p1_lead"):
-        W.w_leaders(D)
+    c1, c2, c3 = st.columns(3, gap="small")
+    with c1, W.card("p1_depth"):
+        W.w_depth(D)
+    with c2, W.card("p1_breadth"):
+        W.w_breadth2(D)
+    with c3, W.card("p1_liq"):
+        W.w_liquidity(D)
+    with W.card("p1_lead"):
+        W.w_impact(D)
         if st.button("Xem chi tiết dẫn dắt & độ vênh →", key="p1_to_p2"):
             st.switch_page(st.session_state["_pages"]["dan-dat"])
-    with c2, W.card("p1_ft"):
+    c1, c2 = st.columns([1, 1.35], gap="small")
+    with c1, W.card("p1_ft"):
         W.w_foreign_top(D)
         if st.button("Xem Ra-đa khối ngoại →", key="p1_to_p3"):
             st.switch_page(st.session_state["_pages"]["khoi-ngoai"])
-    with W.card("p1_movers"):
-        W.title("Cổ phiếu nổi bật phiên", "HOSE · GTGD ≥ 10 tỷ · tăng/giảm mạnh, GTGD lớn, đột biến khối lượng, đóng góp điểm")
-        render_movers(data)
-    c1, c2 = st.columns(2, gap="small")
-    with c1, W.card("p1_liq"):
-        W.w_liquidity(D)
-    with c2, W.card("p1_sec"):
-        W.w_sectors(D)
-    with W.card("p1_map"):
+    with c2, W.card("p1_map"):
         W.w_map(D)
+    with W.card("p1_movers"):
+        W.title("Cổ phiếu nổi bật & ngành", "HOSE · GTGD ≥ 10 tỷ · tăng/giảm mạnh, GTGD lớn, đột biến khối lượng, đóng góp điểm · "
+                "biến động ngành")
+        tm, ts = st.tabs(["Cổ phiếu nổi bật", "Biến động ngành"])
+        with tm:
+            render_movers(data)
+        with ts:
+            W.w_sectors(D, with_title=False)
     # ── C. Danh mục theo dõi ──
     with W.card("p1_wl"):
         W.title("Danh mục theo dõi hôm nay", "Bấm để mở hồ sơ mã trong Watchlist Impact")

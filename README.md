@@ -252,6 +252,7 @@ Kết quả kiểm tra ghi trong bảng `data_quality_log` (độ đầy đủ, 
 |---|---|---|---|
 | Gốc | `raw_daily_stock`, `raw_daily_index`, `raw_securities`, `raw_index_components`, `raw_intraday` | ngày, mã, nguồn | JSON nguyên văn SSI trả về (truy vết được mọi con số) |
 | Gốc | `raw_stream` | thời điểm nhận, kênh, mã | Tin WebSocket (chỉ số, VN30, watchlist) |
+| Chuẩn hóa | `intraday_flow` | ngày, thời điểm | Diễn biến trong phiên HOSE: điểm VN-Index, GTGD lũy kế, số mã tăng/giảm/đứng (theo phút, từ tin chỉ số SSI) và khối ngoại mua/bán lũy kế (mỗi lượt dựng phiên tạm tính ~2 phút) – `src/data/intraday_flow.py` |
 | Chuẩn hóa | `fact_daily_stock` | ngày, mã | ref, trần, sàn, OHLC, KL, GTGD, khớp/thỏa thuận, ngoại mua/bán (KL, GT), room |
 | Chuẩn hóa | `fact_daily_index`, `fact_intraday` | ngày/thời điểm, mã | Điểm chỉ số, số mã tăng/giảm, nến 5 phút |
 | Danh mục | `dim_securities`, `dim_universe`, `dim_events` | mã / sự kiện | Số CP niêm yết, nhóm FTSE / đối chứng / VN30, các mốc |
@@ -290,11 +291,11 @@ Công thức đầy đủ (1)–(17) trên trang *Phương pháp & giới hạn*
 
 | Nhóm | Trang | Nội dung chính (các tab con) |
 |---|---|---|
-| **Diễn biến thị trường** | Tổng quan thị trường | Chỉ phần cốt lõi, từ tổng quát đến chi tiết: 4 thẻ chỉ số → [biểu đồ chỉ số \| so sánh hiệu suất] → tóm tắt phiên HOSE + một câu kết luận → [nhóm dẫn dắt \| top 10 khối ngoại mua/bán ròng] → cổ phiếu nổi bật → [thanh khoản \| ngành] → bản đồ thị trường → watchlist |
-| | Chẩn đoán thị trường | Tab *Tổng kết phiên* (điều cần theo dõi + chẩn đoán 5 bước) · *Phân tích kỹ thuật* (MA, RSI, MACD, hỗ trợ/kháng cự) · *Dòng tiền & cấu trúc* · *Kịch bản theo dõi*; kiểm định giai đoạn FTSE thu gọn ở cuối trang |
+| **Diễn biến thị trường** | Tổng quan thị trường | Chỉ phần cốt lõi, từ tổng quát đến chi tiết: 4 thẻ chỉ số → [biểu đồ chỉ số \| so sánh hiệu suất] → tóm tắt phiên HOSE + một câu kết luận → [**độ sâu** (số mã theo mức % giá) \| **độ rộng** (trong phiên theo phút / 40 phiên) \| thanh khoản] → **cổ phiếu tác động tới VN-Index** (10 mã kéo tăng + 10 mã kéo giảm, phiên / cộng dồn 20 phiên) → [top 10 khối ngoại \| bản đồ thị trường] → cổ phiếu nổi bật & biến động ngành (tab) → watchlist |
+| | Chẩn đoán thị trường | Tab đầu *Xếp hạng ngành & cổ phiếu* (điểm 0–100 theo quy tắc: xu hướng giá, động lượng 5 phiên, dòng vốn ngoại 20 phiên, mức chú ý – trọng số bằng nhau, xếp hạng phần trăm trong HOSE; điểm ngành = trung vị; phân bố điểm, lọc theo ngành, tìm mã) · *Tổng kết phiên* (điều cần theo dõi + chẩn đoán 5 bước) · *Phân tích kỹ thuật* (MA, RSI, MACD, hỗ trợ/kháng cự) · *Dòng tiền & cấu trúc* · *Kịch bản theo dõi*; kiểm định giai đoạn FTSE thu gọn ở cuối trang |
 | | Dẫn dắt & độ vênh | Tab *Mã kéo chỉ số* (thác nước, bảng đóng góp, họ & ngành) · *Độ vênh qua thời gian* (chuỗi D, độ rộng, loại phiên, thống kê theo kỳ) · *Chỉ số phụ thuộc mã lớn* (chỉ số loại trừ một họ, CR5, mã dẫn dắt thường xuyên) |
-| | Ra-đa khối ngoại | Tab *Mua bán trong phiên* (KPI, top 10, diễn biến mua–bán, xếp hạng) · *Theo ngành & nhóm* · *Diễn biến nhiều phiên* (HHI, chuỗi mua/bán ròng, chiều giá – chiều khối ngoại) |
-| **Danh mục & tiện ích** | Watchlist Impact | Thêm/bớt mã, tab riêng từng mã, phản ứng so với thị trường, phơi nhiễm với 10 mã dẫn dắt toàn sàn |
+| | Ra-đa khối ngoại | Tab *Mua bán trong phiên* (KPI, top 10, diễn biến mua–bán, **cung – cầu khối ngoại trong phiên** theo thời gian, xếp hạng) · *Theo ngành & nhóm* · *Diễn biến nhiều phiên* (HHI, chuỗi mua/bán ròng, chiều giá – chiều khối ngoại) |
+| **Danh mục & tiện ích** | Watchlist Impact | Thêm/bớt mã · **🔔 bật cảnh báo** thị trường biến động / danh mục có vấn đề, chọn kênh **web** (thông báo nổi trên mọi trang), **bot Telegram** (nút mở bot kèm cài đặt và danh mục riêng) hoặc cả hai, độ nhạy Thấp/Vừa/Cao · tab riêng từng mã, phản ứng so với thị trường, phơi nhiễm với 10 mã dẫn dắt toàn sàn |
 | | Báo cáo PDF | Trong phiên chỉ xuất **Market Snapshot** (số liệu tạm tính); **Closing Report** mở sau khi có số đóng cửa chính thức; danh sách báo cáo đã sinh |
 | | Bot Telegram | Giới thiệu bot, luồng hoạt động, tin mẫu dựng từ dữ liệu thật, cơ chế cảnh báo, gửi thử |
 | **Bối cảnh & hệ thống** | Sự kiện nâng hạng FTSE | Bối cảnh của đề tài: tab *Tổng quan sự kiện* · *Biến động quanh các mốc* (CAAR/CAFF) · *So với nhóm đối chứng* (DiD) · *Bảng kiểm định* |
@@ -317,6 +318,7 @@ Bố cục: bìa + kết luận phiên · mục lục + tóm tắt điều hành
 | Tra cứu bằng nút | Menu: Thị trường, Dẫn dắt, Khối ngoại, Triển vọng, Chẩn đoán phiên, Watchlist, PDF, Cảnh báo; gõ mã (vd. `FPT`) ra thẻ phân tích; `/intra FPT` biểu đồ trong phiên |
 | Cảnh báo tự động | Quét 2 phút/lần trong phiên: VN-Index vượt ±1%/±2%, biến động 15 phút, vượt biên EWMA 95%, cắt MA50, khối ngoại vượt 2σ, độ rộng lệch ≥ 4 lần; mã watchlist vượt ngưỡng %, trần/sàn, khối lượng đột biến, phá đỉnh/đáy 20 phiên. Độ nhạy Thấp/Vừa/Cao (`/alerts`), nút "Cơ chế cảnh báo" giải thích ngưỡng |
 | Bản tin | 11:35 giữa phiên, 15:15 cuối phiên kèm PDF, tín hiệu xu hướng sau phiên |
+| Bật từ web | Trang Watchlist › 🔔 Cảnh báo › *Qua bot Telegram* → nút mở `t.me/FTSERadar_bot?start=al_…` mang theo loại cảnh báo, độ nhạy và danh mục của người dùng; bấm Start là bot bật cảnh báo cho đúng danh mục đó (máy cá nhân: bật thẳng cho quản trị viên) |
 | Dùng thử (chế độ khách) | Mở https://t.me/FTSERadar_bot → **Start**: xem mọi bản tin, thẻ mã, chẩn đoán, PDF; tự bật cảnh báo bằng `/alerts`. Khách không sửa danh mục chung, không gọi SSI trực tiếp (nến 1 phút), tối đa 30 lệnh/10 phút |
 | An toàn | Quản trị viên = `TELEGRAM_CHAT_IDS`; token chỉ trong `.env`; mỗi tín hiệu tối đa 1 lần/ngày; chặn bấm lặp; chỉ một tiến trình bot |
 | Vận hành | Bot chạy trên máy tác giả (Task Scheduler "FTSE Flow Radar - Bot": khi đăng nhập + 08:30, tự khởi động lại khi lỗi) – máy tắt thì bot không trả lời; web công khai vẫn xem được số liệu gần nhất |

@@ -298,6 +298,67 @@ def scenario_block(ctx) -> None:
                    for s in technical.scenarios(t, ctx["vol_range"])], left=(0, 1, 2)))
 
 
+# ── Chấm điểm ngành & cổ phiếu (quy tắc minh bạch, src/analytics/scoring.py) ──
+@st.cache_data(ttl=120, show_spinner=False)
+def _scores(date, v: str):
+    from src.analytics import scoring
+    D = W.load(date)
+    sc = scoring.score_stocks(D["stock"], D["range"], da.session_progress(date))
+    return sc, scoring.score_sectors(sc)
+
+
+@safe_block("chấm điểm ngành & cổ phiếu")
+def scoring_block(date) -> None:
+    from src.analytics import scoring
+    p = pal()
+    sc, sec = _scores(pd.Timestamp(date), da._lv())
+    if sc.empty:
+        empty("Chưa đủ dữ liệu để chấm điểm phiên này.")
+        return
+    sm = scoring.summary(sc)
+    c1, c2 = st.columns([1, 1.5], gap="small")
+    with c1, W.card("dx_rank_sec"):
+        W.title("Xếp hạng ngành", f"Điểm = trung vị điểm các mã trong ngành · {len(sec)} ngành")
+        rows = [[str(r.rank), esc(r.sector), colored(r.score - 50, fmt.num(r.score, 1)), str(int(r.n)),
+                 f'{int(r.strong)}', f'<b class="tc-sym">{esc(r.best)}</b>'] for r in sec.itertuples()]
+        W.table(["#", "Ngành", "Điểm", "Số mã", "Mã ≥ 60", "Mã dẫn đầu"], rows, left=(1,), height=560)
+    with c2, W.card("dx_rank_dist"):
+        W.title("Phân bố điểm cổ phiếu", f"{sm['n']} mã HOSE đủ thanh khoản · trung vị {fmt.num(sm['median'], 1)} điểm")
+        bins = np.arange(0, 105, 5)
+        h, _ = np.histogram(sc["score"], bins=bins)
+        mids = bins[:-1] + 2.5
+        cols = [p["down"] if m < 40 else p["ref"] if m < 60 else p["up"] for m in mids]
+        fig = go.Figure(go.Bar(x=mids, y=h, marker_color=cols, width=4.2, hovertemplate="%{x:.0f} điểm: %{y} mã<extra></extra>"))
+        W._fig(fig, 230)
+        fig.update_xaxes(range=[0, 100], title_text="mức điểm")
+        fig.update_yaxes(title_text="số mã")
+        plot(fig, "dx_score_hist")
+        cnt = sm["counts"]
+        md(f'<div class="tc-row"><span style="color:{p["down"]}">Yếu + rất yếu: <b>{cnt["Yếu"] + cnt["Rất yếu"]} mã</b></span>'
+           f'<span style="color:{p["ref"]}">Trung tính: <b>{cnt["Trung tính"]}</b></span>'
+           f'<span style="color:{p["up"]}">Mạnh + rất mạnh: <b>{cnt["Mạnh"] + cnt["Rất mạnh"]} mã</b></span></div>')
+        secs = ["Tất cả ngành"] + list(sec["sector"])
+        f1, f2 = st.columns([1.4, 1])
+        with f1:
+            pick = st.selectbox("Ngành", secs, key="dx_rank_pick", label_visibility="collapsed")
+        with f2:
+            q = st.text_input("Tìm mã", key="dx_rank_q", placeholder="Tìm mã…", label_visibility="collapsed").strip().upper()
+        t = sc if pick == secs[0] else sc[sc["sector"] == pick]
+        if q:
+            t = t[t["symbol"].str.contains(q)]
+        pct = lambda v: fmt.num(v * 100, 0)  # noqa: E731
+        rows = [[f"{r.rank}/{len(sc)}", f'<b class="tc-sym">{esc(r.symbol)}</b>', esc(r.sector or "—"),
+                 colored(r.score - 50, f"<b>{fmt.num(r.score, 1)}</b>"), esc(r.band), pct(r.trend), pct(r.mom), pct(r.flow),
+                 pct(r.attn), colored(r.ret, fmt.pct(r.ret * 100))] for r in t.itertuples()]
+        W.table(["Hạng", "Mã", "Ngành", "Điểm", "Mức", "Xu hướng", "Động lượng", "Dòng ngoại", "Chú ý", "Giá phiên"], rows,
+                left=(1, 2, 4), height=420)
+    st.caption("Cách chấm: mỗi mã được xếp hạng phần trăm so với toàn bộ mã HOSE đủ thanh khoản (GTGD trung vị 20 phiên ≥ 1 tỷ) "
+               "theo 4 trụ cột trọng số bằng nhau – Xu hướng giá (lợi suất 20 phiên, khoảng cách tới MA20) · Động lượng ngắn "
+               "(lợi suất 5 phiên) · Dòng vốn ngoại (ròng 20 phiên / GTGD 20 phiên) · Mức chú ý (KL so với TB20, trong phiên "
+               "quy về cùng thời điểm). Điểm = trung bình × 100. Điểm mô tả trạng thái tương đối, không dự báo giá và không "
+               "phải khuyến nghị đầu tư.")
+
+
 def render() -> None:
     header("Chẩn đoán thị trường", "Kết luận phiên, phân tích kỹ thuật, cấu trúc dòng vốn và kịch bản theo dõi cho VN-Index")
     status_bar.render()
@@ -305,7 +366,10 @@ def render() -> None:
     sess = da.sessions()
     date = st.selectbox("Phiên", sess[::-1], format_func=lambda d: f"📅 Phiên {d:%d/%m/%Y}", key="dx_date")
     ctx = _diag_ctx(date)
-    t1, t2, t3, t4 = st.tabs(["Tổng kết phiên", "Phân tích kỹ thuật", "Dòng tiền & cấu trúc", "Kịch bản theo dõi"])
+    t0, t1, t2, t3, t4 = st.tabs(["Xếp hạng ngành & cổ phiếu", "Tổng kết phiên", "Phân tích kỹ thuật", "Dòng tiền & cấu trúc",
+                                  "Kịch bản theo dõi"])
+    with t0:
+        scoring_block(date)
     with t1:
         with W.card("dx_sum"):
             W.title("Kết luận và điều cần theo dõi", f"Phiên {date:%d/%m/%Y} · tổng hợp từ các tab bên cạnh")

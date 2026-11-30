@@ -105,6 +105,12 @@ CREATE TABLE IF NOT EXISTS ingest_log (
     ts TIMESTAMP, source VARCHAR, endpoint VARCHAR, status VARCHAR, n_rows INTEGER,
     attempts INTEGER, elapsed_ms DOUBLE, message VARCHAR);
 
+-- diễn biến trong phiên HOSE (src/data/intraday_flow.py): điểm chỉ số, GTGD lũy kế, độ rộng, khối ngoại lũy kế
+CREATE TABLE IF NOT EXISTS intraday_flow (
+    trade_date DATE NOT NULL, ts TIMESTAMP NOT NULL, vni DOUBLE, tv DOUBLE, n_up INTEGER, n_down INTEGER,
+    n_unch INTEGER, fb DOUBLE, fs DOUBLE, foreign_full BOOLEAN, source VARCHAR,
+    PRIMARY KEY (trade_date, ts));
+
 CREATE TABLE IF NOT EXISTS checkpoints (
     job VARCHAR PRIMARY KEY, last_value VARCHAR, updated_at TIMESTAMP);
 

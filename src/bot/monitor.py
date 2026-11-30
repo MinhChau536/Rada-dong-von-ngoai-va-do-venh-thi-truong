@@ -60,7 +60,30 @@ def _save(d: Dict) -> None:
 def prefs(chat_id: str) -> Dict:
     p = _load().get("chats", {}).get(str(chat_id), {})
     return {"on": p.get("on", True), "types": {k: p.get("types", {}).get(k, True) for k in TYPES},
-            "level": p.get("level", "Vừa") if p.get("level") in LEVELS else "Vừa"}
+            "level": p.get("level", "Vừa") if p.get("level") in LEVELS else "Vừa",
+            "syms": [str(s).upper() for s in (p.get("syms") or [])]}    # danh mục riêng (bật từ web); trống = danh mục chung
+
+
+def parse_web_link(payload: str) -> Optional[Dict]:
+    """Liên kết bật cảnh báo từ web: t.me/<bot>?start=al_<m><w>_<V|T|C>_<MÃ1>_<MÃ2>… (m/w = 1/0: thị trường / danh mục)."""
+    parts = (payload or "").strip().split("_")
+    if len(parts) < 3 or parts[0] != "al" or len(parts[1]) != 2 or not set(parts[1]) <= {"0", "1"}:
+        return None
+    lv = {"T": "Thấp", "V": "Vừa", "C": "Cao"}.get(parts[2], "Vừa")
+    syms = [s.upper() for s in parts[3:] if s.isalnum() and 2 <= len(s) <= 10][:12]
+    return {"on": True, "types": {"market": parts[1][0] == "1", "watch": parts[1][1] == "1", "trend": True},
+            "level": lv, "syms": syms}
+
+
+def apply_web_link(chat_id: str, payload: str) -> Optional[Dict]:
+    cfg = parse_web_link(payload)
+    if cfg is None:
+        return None
+    with _LOCK:
+        d = _load()
+        d.setdefault("chats", {})[str(chat_id)] = cfg
+        _save(d)
+    return prefs(chat_id)
 
 
 def set_pref(chat_id: str, **kw) -> Dict:
@@ -428,7 +451,10 @@ def scan_intraday(allowed: List[str], now: Optional[datetime] = None) -> List[Tu
                                       [("📈 Biểu đồ VN-Index", "chart:VNINDEX"), ("🔔 Cài đặt cảnh báo", "alerts")]]))
     if wt:
         lv = _level_for(wt)
-        for sym in wi.get_watchlist():
+        shared = wi.get_watchlist()
+        lists = {c: (prefs(c)["syms"] or shared) for c in wt}          # mỗi chat: danh mục riêng (từ web) hoặc chung
+        for sym in sorted({s for v in lists.values() for s in v}):
+            to = [c for c in wt if sym in lists[c]]
             b = _stock_base(sym, today)
             if not b:
                 continue
@@ -447,7 +473,7 @@ def scan_intraday(allowed: List[str], now: Optional[datetime] = None) -> List[Tu
                 txt = (f"👁 <b>{escape(sym)} – MÃ BẠN ĐANG THEO DÕI</b> · {hhmm}\n━━━━━━━━━━━━━━━━━━\n" + "\n".join(lines)
                        + f"\n\n• Giá {fmt.price(last)} ({fmt.pct(_pct(last, b['ref']))} so tham chiếu) · "
                          f"KL {fmt.num(float(df['volume'].sum()) / 1e6, 2)} tr")
-                out.append((wt, txt, [[("⏱ Trong phiên", f"intra:{sym}"), ("📈 Thẻ phân tích", f"stock:{sym}")],
+                out.append((to, txt, [[("⏱ Trong phiên", f"intra:{sym}"), ("📈 Thẻ phân tích", f"stock:{sym}")],
                                       [("🏭 Ngành", f"sec:{sym}"), ("🔔 Cài đặt cảnh báo", "alerts")]]))
     if not out:
         _claim([], str(today))          # ghi thời điểm quét

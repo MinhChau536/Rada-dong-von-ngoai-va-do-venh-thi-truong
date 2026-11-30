@@ -219,6 +219,11 @@ def update(force: bool = False, robustness: bool = True) -> Dict:
         rec["sessions_repaired"] = repair_session_gaps()   # phiên SSI công bố muộn bị bỏ qua (vd. 24/11/2026)
         rec["repaired"] = repair_recent_gaps()
         rec["refreshed"] = refresh_recent()
+        try:                                               # chuỗi trong phiên cho các phiên đã ghi luồng (raw_stream)
+            from src.data import intraday_flow as itf
+            rec["intraday_points"] = itf.backfill_from_stream()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Không dựng được chuỗi trong phiên: %s", exc)
         # Phiên đã có bản REST chính thức → xóa bản tạm tính chốt từ luồng WebSocket (SSI-WS) của phiên đó
         for t in ("raw_daily_stock", "raw_daily_index"):
             db.execute(f"DELETE FROM {t} WHERE source IN ('SSI-WS', 'NEO') AND trade_date IN "

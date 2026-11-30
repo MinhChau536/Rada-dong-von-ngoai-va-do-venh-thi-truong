@@ -248,6 +248,19 @@ def main() -> None:
                 await page(update, name, arg.split()[0] if arg else "")
             elif name == "sector":
                 await page(update, "sec", arg.split()[0])
+            elif name == "start" and arg.startswith("al_"):          # bật cảnh báo từ trang Danh mục theo dõi trên web
+                from src.bot import monitor
+                pf = monitor.apply_web_link(str(update.effective_chat.id), arg)
+                if pf is None:
+                    await send(update, "Liên kết bật cảnh báo không hợp lệ – mở lại từ trang Danh mục theo dõi trên web.", M.MENU)
+                else:
+                    kinds = [t for k, t in (("market", "thị trường biến động"), ("watch", "danh mục có vấn đề"))
+                             if pf["types"][k]]
+                    await send(update, "🔔 <b>Đã bật cảnh báo tự động</b>\n━━━━━━━━━━━━━━━━━━\n"
+                                       f"• Loại: {', '.join(kinds) or 'chỉ xu hướng cuối phiên'}\n• Độ nhạy: {pf['level']}\n"
+                                       f"• Danh mục: {', '.join(pf['syms']) or 'danh mục chung của bot'}\n\n"
+                                       "Bot tự nhắn khi có tín hiệu (trong phiên quét ~2 phút/lần, mỗi tín hiệu tối đa 1 lần/ngày). "
+                                       "Đổi cài đặt bằng /alerts. Thông tin mô tả, không phải khuyến nghị đầu tư.", M.MENU)
             elif name == "start":
                 await send(update, "👋 Xin chào! Đây là <b>FTSE Flow Radar</b> – radar dòng vốn ngoại và độ vênh thị trường "
                                    "giai đoạn nâng hạng FTSE.\n\n" + M.menu_text(), M.MENU)

@@ -16,6 +16,7 @@ data/.snapshot_stamp
 data/.live_stamp
 data/.bot.pid
 data/bot_alerts.json
+data/web_alerts.json
 logs/
 reports_out/
 *.log

@@ -233,6 +233,13 @@ def build(state: Dict) -> Optional[Dict]:
             "n_traded": n_traded, "n_room": len(state.get("room", {})), "last_tick": last_trade[:19],
             "seconds": round(time.time() - t0, 1)}
     db.replace_table("live_meta", pd.DataFrame([info]), TMP_DB)
+    try:                                                     # chuỗi trong phiên: điểm cũ (kho phụ trước) + điểm của lượt này
+        from src.data import intraday_flow as itf
+        pts = pd.concat([itf.carry(LIVE_DB, today),
+                         itf.build_point(TMP_DB, today, info["built_at"], foreign_full, info["source"])], ignore_index=True)
+        db.replace_table("intraday_flow", pts.drop_duplicates(["trade_date", "ts"], keep="last"), TMP_DB)
+    except Exception as exc:  # noqa: BLE001 – không để chuỗi phụ làm hỏng lượt dựng
+        log.warning("Không ghi được chuỗi trong phiên: %s", exc)
     _swap()
     log.info("Phiên tạm tính %s: %d/%d mã có giao dịch, room %d mã, tick cuối %s (%.1f giây)", today, n_traded,
              len(srows), info["n_room"], info["last_tick"], info["seconds"])

@@ -320,3 +320,32 @@ def stream_gaps() -> pd.DataFrame:
 
 def clear_cache() -> None:
     st.cache_data.clear()
+
+
+def intraday_flow(date) -> pd.DataFrame:
+    """Chuỗi diễn biến trong phiên HOSE (src/data/intraday_flow.py): phiên đang giao dịch đọc kho phụ, phiên cũ đọc kho chính."""
+    return _intraday_flow(pd.Timestamp(date), _lv())
+
+
+@st.cache_data(ttl=TTL, show_spinner=False)
+def _intraday_flow(date, v: str) -> pd.DataFrame:
+    df = pd.DataFrame()
+    if _live_date() is not None and date == _live_date():
+        df = _lq("SELECT * FROM intraday_flow WHERE trade_date = ? ORDER BY ts", [date])
+        try:                                     # đầu phiên kho phụ mới vài điểm → ghép thêm phần dựng từ raw_stream
+            from src.data import intraday_flow as itf
+            if db.table_exists("raw_stream"):
+                df = itf.merge(itf.from_stream(date), df)
+        except Exception:  # noqa: BLE001
+            pass
+    if df.empty and db.table_exists("intraday_flow"):
+        df = _q("SELECT * FROM intraday_flow WHERE trade_date = ? ORDER BY ts", [date])
+    if df.empty and db.table_exists("raw_stream"):          # phiên đã ghi luồng nhưng chưa dựng chuỗi vào kho chính
+        try:
+            from src.data import intraday_flow as itf
+            df = itf.from_stream(date)
+        except Exception:  # noqa: BLE001
+            df = pd.DataFrame()
+    if not df.empty:
+        df["ts"] = pd.to_datetime(df["ts"])
+    return df

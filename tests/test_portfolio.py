@@ -172,7 +172,7 @@ def test_alert_prefs_and_dedup(tmp_path, monkeypatch):
     import json
     from src.bot import monitor as mo
     monkeypatch.setattr(mo, "STORE", tmp_path / "a.json")
-    assert mo.prefs("1") == {"on": True, "types": {"market": True, "watch": True, "trend": True}, "level": "Vừa"}
+    assert mo.prefs("1") == {"on": True, "types": {"market": True, "watch": True, "trend": True}, "level": "Vừa", "syms": []}
     mo.set_pref("1", type="watch")
     mo.set_pref("1", level="Cao")
     assert mo.prefs("1")["types"]["watch"] is False and mo.prefs("1")["level"] == "Cao"

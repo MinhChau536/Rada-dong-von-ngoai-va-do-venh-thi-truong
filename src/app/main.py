@@ -177,4 +177,9 @@ def _live_watch() -> None:
 if "_live_last" not in st.session_state:
     st.session_state["_live_last"] = da.sessions()[-1] if da.ready() and da.sessions() else None
 _live_watch()
+try:                                             # cảnh báo web (bật ở trang Watchlist): thông báo nổi trên mọi trang
+    from src.app.components import web_alerts
+    web_alerts.toasts()
+except Exception:  # noqa: BLE001
+    pass
 nav.run()

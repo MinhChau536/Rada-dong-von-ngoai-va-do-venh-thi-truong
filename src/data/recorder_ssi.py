@@ -407,6 +407,11 @@ def close_from_stream(state: Dict) -> Optional[Dict]:
         res = live.promote(state)
         if not res:
             return None
+        try:                                          # giữ chuỗi diễn biến trong phiên vào kho chính
+            from src.data import intraday_flow as itf
+            itf.persist_live_to_main(live.LIVE_DB, now_vn().date())
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Không lưu được chuỗi trong phiên: %s", exc)
         with updater.update_lock():
             out = rebuild_all.main(robustness=False)
         log.info("Đã tính xong phiên %s từ số liệu chốt WebSocket trong %.0f giây (hash %s)", now_vn().date(),

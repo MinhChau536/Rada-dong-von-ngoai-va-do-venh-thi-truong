@@ -326,6 +326,8 @@ def render() -> None:
     manage(wl)
     sess = da.sessions()
     date = st.selectbox("Phiên", sess[::-1], format_func=lambda d: f"Phiên {d:%d/%m/%Y}", key="p5_date")
+    from src.app.components import web_alerts
+    web_alerts.panel(date, wl)
     sel = st.session_state.get("selected_symbol")
     # mã đang xem tạm (mở từ ô tra cứu) đứng ngay sau tab tổng quan
     syms = list(dict.fromkeys(([sel] if sel and sel not in wl else []) + wl))

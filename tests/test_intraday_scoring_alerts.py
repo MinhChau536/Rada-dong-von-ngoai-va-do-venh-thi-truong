@@ -1,9 +1,12 @@
 """Chuỗi trong phiên (intraday_flow), chấm điểm ngành/cổ phiếu, độ sâu thị trường, cảnh báo web ↔ bot."""
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
+
+NL = chr(10)
 
 from src.analytics import scoring
 from src.data import intraday_flow as itf
@@ -84,3 +87,53 @@ def test_web_link_fits_telegram_limit(monkeypatch):
     monkeypatch.setattr(wa, "get", lambda k, d=None: "FTSERadar_bot" if k == "telegram.bot_username" else d)
     link = wa.bot_link({"market": True, "watch": True, "level": "Vừa"}, [f"AB{i}X" for i in range(30)])
     assert len(link.split("start=")[1]) <= 64
+
+
+def test_alert_prefs_migrate_old_two_switches():
+    """Bản cũ lưu hai công tắc web/bot riêng → chuyển sang một công tắc chính + kênh nhận."""
+    from src.app.components import web_alerts as wa
+    for saved, want in [({"web": True, "bot": True}, ("both", True)), ({"web": False, "bot": True}, ("bot", True)),
+                        ({"web": True, "bot": False}, ("web", True)), ({"web": False, "bot": False}, ("web", False)),
+                        ({}, ("web", False)), ({"on": True, "channel": "bot"}, ("bot", True)),
+                        ({"on": True, "channel": "xxx"}, ("web", True))]:
+        pf = wa.migrate(saved)
+        assert (pf["channel"], pf["on"]) == want, saved
+        assert wa.via_web(pf) is (pf["on"] and pf["channel"] in ("web", "both"))
+        assert wa.via_bot(pf) is (pf["on"] and pf["channel"] in ("bot", "both"))
+    assert wa.migrate({"level": "Cao", "market": False})["level"] == "Cao"      # giữ các lựa chọn khác
+
+
+def test_alert_bell_opens_and_closes_panel():
+    """Nút 🔔 ở góc phải danh mục: bấm mở bảng cảnh báo (đúng MỘT công tắc chính), bấm lần nữa đóng lại."""
+    import os
+
+    from streamlit.testing.v1 import AppTest
+    sig = ("{'key': 'r4:FPT', 'kind': 'watch', 'prio': 'high', 'icon': '*', "
+           "'text': 'FPT giảm sàn', 'why': 'mã nằm sàn'}")
+    src = NL.join([                                   # kịch bản nhỏ: không đụng kho dữ liệu, không gọi SSI
+        "import sys; sys.path.insert(0, r%r)" % os.getcwd(),
+        "import pandas as pd",
+        "from src.app.components import web_alerts as wa",
+        "wa.compute = lambda *a, **k: [%s]" % sig,
+        "wa.n_signals = lambda *a, **k: 1",
+        "d, wl = pd.Timestamp('2026-11-30'), ['FPT']",
+        "if wa.bell(d, wl):",
+        "    wa.panel(d, wl)",
+    ])
+    at = AppTest.from_string(src, default_timeout=120).run()
+    bell = [b for b in at.button if "Cảnh báo" in b.label]
+    assert len(bell) == 1 and not at.toggle and not at.exception     # đóng: chỉ có nút, chưa có công tắc
+    at = bell[0].click().run()
+    assert [x.label for x in at.toggle] == ["Bật cảnh báo"]          # mở: đúng MỘT công tắc chính
+    assert any("Cài đặt mở rộng" in e.label for e in at.get("expander"))
+    assert "FPT giảm sàn" in " ".join(str(m.value) for m in at.markdown) and not at.exception
+    at = [b for b in at.button if "Cảnh báo" in b.label][0].click().run()
+    assert not at.toggle and not at.exception                         # bấm lần nữa: đóng lại
+
+
+def test_watchlist_page_puts_bell_in_portfolio_header():
+    """Nút cảnh báo nằm ở cột phải của tiêu đề mục danh mục; bảng chỉ hiện khi bấm."""
+    src = Path("src/app/views/p5_watchlist.py").read_text(encoding="utf-8")
+    assert "web_alerts.bell(date, wl)" in src and "if opened:" in src
+    assert "web_alerts.panel(date, wl)" in src
+    assert src.index("h1, h2 = st.columns") < src.index("web_alerts.bell")

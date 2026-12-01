@@ -145,9 +145,20 @@ if public_mode():
                + " / " + _rs["v"]).replace('"', "'").replace("<", "(").replace(">", ")")
     except Exception as _e:  # noqa: BLE001
         _st = repr(_e)
-    md(f'<div class="ffr-note" data-stamp="{_st}">🌐 <span><b>Bản công khai chỉ xem</b> · dữ liệu SSI FastConnect tới phiên '
-       f'<b>{_last:%d/%m/%Y}</b> · tự cập nhật sau khi SSI công bố số liệu cuối ngày.</span></div>' if _last is not None else
-       '<div class="ffr-note">🌐 <span><b>Bản công khai (chỉ xem)</b></span></div>')
+    from src.common.timeutil import in_session as _in_sess, now_vn as _now
+    _li = da.live_info()
+    if _last is None:
+        _msg = "<b>Bản công khai (chỉ xem)</b>"
+    elif _li is not None:                      # đang có phiên tạm tính: số liệu trong phiên, dựng lại ~2 phút/lần
+        _msg = (f"<b>Bản công khai chỉ xem</b> · ● TRỰC TIẾP phiên <b>{_last:%d/%m/%Y}</b> – số liệu tạm tính lúc "
+                f"<b>{str(_li.get('built_at'))[11:16]}</b>, tự cập nhật ~2 phút/lần.")
+    elif _in_sess():                           # trong giờ giao dịch nhưng chưa có lệnh khớp (phiên ATO khớp lúc 09:15)
+        _msg = (f"<b>Bản công khai chỉ xem</b> · đang trong phiên <b>{_now():%d/%m/%Y}</b> – chờ số liệu khớp lệnh đầu tiên "
+                f"(đợt ATO khớp lúc 09:15); trang tự cập nhật. Đang hiển thị phiên <b>{_last:%d/%m/%Y}</b>.")
+    else:
+        _msg = (f"<b>Bản công khai chỉ xem</b> · dữ liệu SSI FastConnect tới phiên <b>{_last:%d/%m/%Y}</b> · "
+                "trong phiên cập nhật ~2 phút/lần, sau đóng cửa thay bằng số liệu chính thức.")
+    md(f'<div class="ffr-note" data-stamp="{_st}">🌐 <span>{_msg}</span></div>')
 else:
     _autoupdate_notice()
 

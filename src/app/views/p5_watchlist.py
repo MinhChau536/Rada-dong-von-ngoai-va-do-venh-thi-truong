@@ -43,12 +43,17 @@ def _changed() -> None:
     st.rerun()
 
 
-def manage(wl: List[str]) -> None:
-    """Quản lý danh mục: mỗi mã có nút ✕ xóa ngay; thêm nhiều mã cùng lúc; xóa hết / khôi phục mặc định."""
+def manage(wl: List[str], date) -> None:
+    """Quản lý danh mục: mỗi mã có nút ✕ xóa ngay; thêm nhiều mã cùng lúc; xóa hết. Góc phải là nút 🔔 Cảnh báo."""
     from src.common.config import get
+    from src.app.components import web_alerts
     p = pal()
     mx = int(get("watchlist_max", 15))
-    md(f'<div class="ffr-lbl" style="margin:4px 0 6px">Danh mục đang theo dõi · {len(wl)}/{mx} mã · bấm ✕ để xóa</div>')
+    h1, h2 = st.columns([4.2, 1], vertical_alignment="center")
+    with h1:
+        md(f'<div class="ffr-lbl" style="margin:4px 0 6px">Danh mục đang theo dõi · {len(wl)}/{mx} mã · bấm ✕ để xóa</div>')
+    with h2:
+        opened = web_alerts.bell(date, wl)
     if wl:
         per = 8
         for i in range(0, len(wl), per):
@@ -91,6 +96,8 @@ def manage(wl: List[str]) -> None:
                "người khác hay bot; tải lại trang sẽ về danh mục mặc định. Không đọc tài khoản giao dịch." if _public() else
                "Danh mục lưu trong DuckDB (bảng watchlist) – giữ nguyên sau khi tải lại trang và dùng chung với bot Telegram. "
                "Không đọc tài khoản giao dịch.")
+    if opened:
+        web_alerts.panel(date, wl)
 
 
 @safe_block("bảng hồ sơ")
@@ -323,11 +330,9 @@ def render() -> None:
     st.markdown(WL_CSS, unsafe_allow_html=True)
     wi.ensure_default()
     wl = da.watchlist()
-    manage(wl)
     sess = da.sessions()
     date = st.selectbox("Phiên", sess[::-1], format_func=lambda d: f"Phiên {d:%d/%m/%Y}", key="p5_date")
-    from src.app.components import web_alerts
-    web_alerts.panel(date, wl)
+    manage(wl, date)
     sel = st.session_state.get("selected_symbol")
     # mã đang xem tạm (mở từ ô tra cứu) đứng ngay sau tab tổng quan
     syms = list(dict.fromkeys(([sel] if sel and sel not in wl else []) + wl))

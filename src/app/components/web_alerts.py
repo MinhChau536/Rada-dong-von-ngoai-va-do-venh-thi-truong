@@ -25,7 +25,8 @@ from src.common import fmt
 from src.common.config import abs_path, env, get, public_mode
 
 STORE = abs_path("data/web_alerts.json")
-DEFAULT = {"web": False, "bot": False, "market": True, "watch": True, "level": "Vừa"}
+DEFAULT = {"on": False, "channel": "web", "market": True, "watch": True, "level": "Vừa"}
+CHANNELS = {"web": "Trên web", "bot": "Qua bot", "both": "Cả hai"}
 LEVEL_CODE = {"Thấp": "T", "Vừa": "V", "Cao": "C"}
 ICON = {"high": "🚨", "medium": "⚠️", "low": "ℹ️", "system": "🛰"}
 
@@ -40,8 +41,28 @@ def prefs() -> Dict:
                 saved = json.loads(STORE.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 saved = {}
-        st.session_state["alert_prefs"] = {**DEFAULT, **{k: v for k, v in saved.items() if k in DEFAULT}}
+        st.session_state["alert_prefs"] = migrate(saved)
     return st.session_state["alert_prefs"]
+
+
+def migrate(saved: Dict) -> Dict:
+    """Cài đặt đã lưu → mô hình hiện tại (một công tắc `on` + `channel`); bản cũ lưu hai công tắc web/bot riêng."""
+    pf = {**DEFAULT, **{k: v for k, v in (saved or {}).items() if k in DEFAULT}}
+    if "on" not in (saved or {}) and ("web" in (saved or {}) or "bot" in (saved or {})):
+        w, b = bool(saved.get("web")), bool(saved.get("bot"))
+        pf["on"] = w or b
+        pf["channel"] = "both" if w and b else "bot" if b else "web"
+    if pf["channel"] not in CHANNELS:
+        pf["channel"] = "web"
+    return pf
+
+
+def via_web(pf: Dict) -> bool:
+    return bool(pf.get("on")) and pf.get("channel", "web") in ("web", "both")
+
+
+def via_bot(pf: Dict) -> bool:
+    return bool(pf.get("on")) and pf.get("channel", "web") in ("bot", "both")
 
 
 def save(pf: Dict) -> None:
@@ -77,7 +98,7 @@ def sync_bot_admin(pf: Dict) -> int:
     for c in admin_chats():
         cur = monitor.prefs(c)
         types = dict(cur["types"], market=bool(pf["market"]), watch=bool(pf["watch"]))
-        monitor.set_pref(c, on=bool(pf["bot"]), types=types, level=pf["level"])
+        monitor.set_pref(c, on=via_bot(pf), types=types, level=pf["level"])
         n += 1
     return n
 
@@ -144,7 +165,7 @@ def compute(date, wl: List[str], pf: Dict) -> List[Dict]:
 def toasts() -> None:
     """Gọi ở main.py cho mọi trang: hiện thông báo nổi cho cảnh báo MỚI của phiên mới nhất (mỗi cảnh báo 1 lần/phiên trình duyệt)."""
     pf = prefs()
-    if not pf.get("web") or not da.ready():
+    if not via_web(pf) or not da.ready():
         return
     try:
         sess = da.sessions()
@@ -160,30 +181,76 @@ def toasts() -> None:
     seen.update(f"{sess[-1]:%Y%m%d}|{i['key']}" for i in new)
 
 
+
+
+# ── nút chuông + bảng cảnh báo (trang Watchlist) ──────────────────────────────
+def n_signals(date, wl: List[str]) -> int:
+    try:
+        return len(compute(date, wl, prefs()))
+    except Exception:  # noqa: BLE001 – nút chuông không được làm hỏng trang
+        return 0
+
+
+def bell(date, wl: List[str]) -> bool:
+    """Nút chuông ở góc phải phần danh mục. Bấm để mở / đóng bảng cảnh báo; trả về True nếu đang mở."""
+    pf = prefs()
+    opened = bool(st.session_state.get("al_open"))
+    n = n_signals(date, wl)
+    label = f"{'🔔' if pf['on'] else '🔕'} Cảnh báo" + (f"  ·  {n}" if n else "")
+    tip = ("Đang bật · nhận " + CHANNELS[pf["channel"]].lower() if pf["on"] else "Đang tắt – bấm để bật") + \
+          (f" · phiên này có {n} tín hiệu" if n else " · phiên này chưa có tín hiệu nào")
+    if st.button(label, key="al_toggle", width="stretch", help=tip, type="primary" if opened else "secondary"):
+        opened = not opened
+        st.session_state["al_open"] = opened
+    return opened
+
+
 def panel(date, wl: List[str]) -> None:
-    """Thẻ "Cảnh báo" ở trang Watchlist: chọn kênh (web / bot / cả hai), loại, độ nhạy + danh sách cảnh báo của phiên."""
+    """Bảng cảnh báo (chỉ hiện khi bấm nút chuông): 1 công tắc bật/tắt + chọn kênh; chi tiết nằm trong Cài đặt mở rộng."""
     from src.app.components import widgets as W
     from src.app.components.ui import esc, md
     pf = dict(prefs())
     with W.card("p5_alerts"):
         W.title("🔔 Cảnh báo thị trường & danh mục",
-                "Bật để được báo khi thị trường biến động mạnh hoặc mã trong danh mục có vấn đề · nhận trên web, qua bot hoặc cả hai")
-        c1, c2, c3 = st.columns([1.1, 1.2, 1.3], gap="medium")
+                "Báo khi thị trường biến động mạnh hoặc mã trong danh mục có vấn đề")
+        c1, c2 = st.columns([1, 1.6], gap="medium", vertical_alignment="center")
         with c1:
-            md('<div class="tc-sub" style="margin-bottom:4px"><b>Kênh nhận</b></div>')
-            pf["web"] = st.toggle("Trên web (thông báo nổi)", value=pf["web"], key="al_web")
-            pf["bot"] = st.toggle("Qua bot Telegram", value=pf["bot"], key="al_bot")
+            pf["on"] = st.toggle("Bật cảnh báo", value=pf["on"], key="al_on")
         with c2:
-            md('<div class="tc-sub" style="margin-bottom:4px"><b>Loại cảnh báo</b></div>')
-            pf["market"] = st.checkbox("Thị trường biến động", value=pf["market"], key="al_mk",
-                                       help="VN-Index biến động mạnh, chỉ số do ít mã kéo, độ vênh cao, khối ngoại bất thường, độ rộng yếu")
-            pf["watch"] = st.checkbox("Danh mục có vấn đề", value=pf["watch"], key="al_wt",
-                                      help="Mã trong danh mục giảm mạnh/nằm sàn/thủng đáy 20 phiên, khối ngoại bất thường, lệch thị trường")
-        with c3:
-            md('<div class="tc-sub" style="margin-bottom:4px"><b>Độ nhạy</b></div>')
-            pf["level"] = st.radio("Độ nhạy", ["Thấp", "Vừa", "Cao"], index=["Thấp", "Vừa", "Cao"].index(pf["level"]),
-                                   horizontal=True, key="al_lv", label_visibility="collapsed",
-                                   help="Thấp: VN-Index ±1,5% · mã ±5% | Vừa: ±1% · ±3% | Cao: ±0,7% · ±2%")
+            ch = st.segmented_control("Kênh nhận", list(CHANNELS), format_func=lambda k: CHANNELS[k],
+                                      default=pf["channel"], key="al_ch", disabled=not pf["on"],
+                                      help="Trên web: thông báo nổi ở mọi trang · Qua bot: tin nhắn Telegram")
+            pf["channel"] = ch or pf["channel"]
+        with st.expander("⚙️ Cài đặt mở rộng – loại cảnh báo, độ nhạy, kết nối bot", expanded=False):
+            e1, e2 = st.columns([1.2, 1], gap="medium")
+            with e1:
+                md('<div class="tc-sub" style="margin-bottom:2px"><b>Loại cảnh báo</b></div>')
+                pf["market"] = st.checkbox("Thị trường biến động", value=pf["market"], key="al_mk",
+                                           help="VN-Index biến động mạnh, chỉ số do ít mã kéo, độ vênh cao, khối ngoại bất "
+                                                "thường, độ rộng yếu")
+                pf["watch"] = st.checkbox("Danh mục có vấn đề", value=pf["watch"], key="al_wt",
+                                          help="Mã trong danh mục giảm mạnh / nằm sàn / thủng đáy 20 phiên, khối ngoại bất "
+                                               "thường, lệch khỏi thị trường")
+            with e2:
+                md('<div class="tc-sub" style="margin-bottom:2px"><b>Độ nhạy</b></div>')
+                pf["level"] = st.radio("Độ nhạy", ["Thấp", "Vừa", "Cao"], index=["Thấp", "Vừa", "Cao"].index(pf["level"]),
+                                       horizontal=True, key="al_lv", label_visibility="collapsed",
+                                       help="Thấp: VN-Index ±1,5% · mã ±5% | Vừa: ±1% · ±3% | Cao: ±0,7% · ±2%")
+            if via_bot(pf):
+                if public_mode() or not admin_chats():
+                    link = bot_link(pf, wl)
+                    if link:
+                        st.link_button("📲 Mở bot Telegram để bật cảnh báo", link, type="primary")
+                        st.caption(f"Bấm nút → Telegram mở @{get('telegram.bot_username')} → bấm **Start**. Bot ghi nhận loại "
+                                   f"cảnh báo, độ nhạy và danh mục hiện tại ({', '.join(wl[:12]) or 'danh mục chung'}). "
+                                   "Đổi danh mục trên web thì bấm lại nút này để cập nhật.")
+                    else:
+                        st.caption("Chưa cấu hình tên bot (telegram.bot_username).")
+                else:
+                    st.caption(f"✅ Đã bật cảnh báo bot cho {len(admin_chats())} quản trị viên (TELEGRAM_CHAT_IDS). "
+                               "Bot quét ~2 phút/lần trong phiên, mỗi tín hiệu tối đa 1 lần/ngày.")
+            st.caption("Quy tắc: luật 1–9 đã kiểm định bằng backtest (trang Kiểm chứng) + ngưỡng giá theo độ nhạy. "
+                       "Thông tin mô tả trạng thái, không phải khuyến nghị đầu tư.")
         if pf != prefs():
             save(pf)
             if not public_mode() and admin_chats():
@@ -191,32 +258,18 @@ def panel(date, wl: List[str]) -> None:
                     sync_bot_admin(pf)
                 except Exception as exc:  # noqa: BLE001
                     st.warning(f"Chưa cập nhật được cài đặt bot: {exc}")
-        if pf["bot"]:
-            if public_mode() or not admin_chats():
-                link = bot_link(pf, wl)
-                if link:
-                    st.link_button("📲 Mở bot Telegram để bật cảnh báo", link, type="primary")
-                    st.caption("Bấm nút → Telegram mở @" + str(get("telegram.bot_username")) + " → bấm **Start**. Bot ghi nhận loại "
-                               "cảnh báo, độ nhạy và danh mục hiện tại của bạn (" + (", ".join(wl[:12]) or "danh mục chung") + "). "
-                               "Đổi danh mục trên web thì bấm lại nút này để cập nhật.")
-                else:
-                    st.caption("Chưa cấu hình tên bot (telegram.bot_username).")
-            else:
-                st.caption(f"✅ Đã bật cảnh báo bot cho {len(admin_chats())} quản trị viên (TELEGRAM_CHAT_IDS) với cài đặt trên. "
-                           "Bot quét ~2 phút/lần trong phiên, mỗi tín hiệu tối đa 1 lần/ngày.")
         if not (pf["market"] or pf["watch"]):
-            st.caption("Chưa chọn loại cảnh báo nào.")
+            st.caption("Chưa chọn loại cảnh báo nào trong Cài đặt mở rộng.")
             return
         items = compute(date, wl, pf)
-        md(f'<div class="tc-sub" style="margin:10px 0 4px"><b>Cảnh báo phiên {pd.Timestamp(date):%d/%m/%Y}</b> · '
-           f'{len(items)} tín hiệu' + ("" if pf["web"] else " · bật <i>Trên web</i> để nhận thông báo nổi ở mọi trang") + '</div>')
+        note = "" if via_web(pf) else " · bật công tắc và chọn kênh <i>Trên web</i> để nhận thông báo nổi ở mọi trang"
+        md(f'<div class="tc-sub" style="margin:8px 0 4px"><b>Tín hiệu phiên {pd.Timestamp(date):%d/%m/%Y}</b> · '
+           f'{len(items)} tín hiệu{note}</div>')
         if not items:
-            md('<div class="tc-note">✅ Không có tín hiệu nào vượt ngưỡng – thị trường và danh mục trong trạng thái bình thường.</div>')
+            md('<div class="tc-note">✅ Không có tín hiệu nào vượt ngưỡng – thị trường và danh mục ở trạng thái bình thường.</div>')
         for i in items:
             tag = "Danh mục" if i["kind"] == "watch" else "Thị trường"
             md(f'<div style="padding:7px 10px;margin:4px 0;border-radius:8px;border:1px solid var(--ffr-border, #E2E8F0);'
                f'font-size:14.5px">{i["icon"]} <b>[{tag}]</b> {esc(i["text"])}'
                + (f'<div style="font-size:13px;color:var(--ffr-muted);margin-top:2px">Vì sao quan trọng: {esc(i["why"])}</div>'
                   if i["why"] else "") + '</div>')
-        st.caption("Quy tắc: luật 1–9 đã kiểm định bằng backtest (trang Kiểm chứng) + ngưỡng giá theo độ nhạy. "
-                   "Thông tin mô tả trạng thái, không phải khuyến nghị đầu tư.")

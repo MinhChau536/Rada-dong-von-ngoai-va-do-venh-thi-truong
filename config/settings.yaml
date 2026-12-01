@@ -147,7 +147,7 @@ stream:
   silence_sec: 120            # luồng im lặng > 120 giây trong phiên → ghi sự cố, SDK tự kết nối lại
   flush_rows: 200
   live_build: true            # trong phiên: dựng phiên tạm tính từ luồng cả sàn HOSE cho web (src/data/live.py)
-  live_build_sec: 120         # chu kỳ dựng (giây) → độ trễ số liệu trên web ≈ 2–3 phút
+  live_build_sec: 90          # chu kỳ dựng (giây); mỗi lượt mất ~30–40 giây → số liệu trên web mới trong vòng 1–2 phút
 
 # ── Lịch phiên & tác vụ (giờ Việt Nam) ───────────────────────────────────────
 session:
@@ -187,7 +187,7 @@ portfolio:
 publish:
   auto_push: true            # sau khi chốt số liệu cuối ngày: đẩy data/snapshot_delta
   live_push: true            # trong phiên: đẩy số liệu tạm tính của hôm nay (data/live_snapshot) để bản công khai cập nhật theo phút
-  live_push_sec: 120         # khoảng cách tối thiểu giữa hai lần đẩy (giây)
+  live_push_sec: 90          # khoảng cách tối thiểu giữa hai lần đẩy (giây) – khớp chu kỳ dựng
 
 # ── VPBankS NEO API: nguồn DỰ PHÒNG khi SSI đứt (ưu tiên SSI) – src/neo_api/neo_client.py ─────────────────
 neo:

@@ -43,14 +43,14 @@ Web, PDF và bot cùng đọc một kho chỉ báo, nên số liệu ở cả ba
 
 | Tính năng | Mô tả |
 |---|---|
-| Số liệu trong phiên gần thời gian thực | Bộ ghi WebSocket theo dõi cả sàn HOSE; cứ ~2 phút dựng lại phiên tạm tính và tính lại toàn bộ chỉ báo. Web tự làm mới, trễ khoảng 2–4 phút so với bảng giá |
+| Số liệu trong phiên gần thời gian thực | Bộ ghi WebSocket theo dõi cả sàn HOSE; cứ ~90 giây dựng lại phiên tạm tính và tính lại toàn bộ chỉ báo (mỗi lượt ~30–40 giây) rồi đẩy lên bản công khai. Web tự làm mới, số liệu mới trong vòng 1–2 phút. Đợt ATO 09:00–09:15 chưa có lệnh khớp nên phiên tạm tính bắt đầu từ ~09:16 |
 | Chốt phiên và số chính thức | 15:05 chốt phiên từ luồng dữ liệu. Khi SSI công bố số cuối ngày, hệ thống tự tải và thay bản tạm tính |
 | Bản công khai tự cập nhật | Máy chủ đám mây không gọi được SSI (SSI chỉ cho IP đã đăng ký), nên máy cá nhân đẩy gói dữ liệu Parquet lên GitHub và Streamlit Cloud tự dựng lại |
 | Kiểu bảng điện | Độ sâu (số mã theo mức % giá), độ rộng theo từng phút, thanh khoản so với TB20 cùng thời điểm, 10 mã đẩy lên và 10 mã kéo xuống chỉ số, cung – cầu khối ngoại trong phiên |
 | Phân tích riêng của đề tài | Độ vênh D và phân vị 250 phiên, CR5, chỉ số loại trừ họ Vingroup, khối ngoại chuẩn hóa, trạng thái "khối nội hấp thụ", nghiên cứu sự kiện FTSE (CAAR, DiD), chẩn đoán 5 bước, kịch bản theo dõi |
 | Xếp hạng ngành và cổ phiếu | Điểm 0–100 theo 4 trụ cột có trọng số bằng nhau; điểm ngành là trung vị điểm các mã trong ngành |
 | Cảnh báo | 9 quy tắc đã kiểm định bằng backtest, cộng ngưỡng giá theo độ nhạy. Người dùng bật ở trang Watchlist, nhận **trên web** (thông báo nổi), **qua bot** hoặc cả hai |
-| Báo cáo PDF | *Market Snapshot* (trong phiên) và *Closing Report* (sau khi có số chính thức) |
+| Báo cáo PDF | Trong phiên chỉ xuất được *Market Snapshot* (số liệu tạm tính); *Closing Report* mở sau khi phiên kết thúc và SSI công bố số đóng cửa chính thức |
 | Bot Telegram | Menu tra cứu, thẻ phân tích từng mã, bản tin 11:35 và 15:15, cảnh báo tự động 2 phút/lần; ai cũng dùng được ở chế độ khách |
 | Nguồn dự phòng NEO | SSI WebSocket đứt thì hệ thống lấy số liệu phiên từ VPBankS NEO. Nếu NEO cũng không gọi được, hệ thống trả lại cơ chế tự bật lại SSI |
 

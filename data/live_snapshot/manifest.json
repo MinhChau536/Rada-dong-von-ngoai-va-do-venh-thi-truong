@@ -1,7 +1,7 @@
 {
- "created": "2026-12-01 10:28:09",
+ "created": "2026-12-01 10:29:51",
  "session_date": "2026-12-01",
- "built_at": "2026-12-01 10:28:08.726558",
+ "built_at": "2026-12-01 10:29:50.784988",
  "tables": {
   "fact_daily_index": {
    "rows": 4,
@@ -24,7 +24,7 @@
    "file": "indicator_stock_daily.parquet"
   },
   "intraday_flow": {
-   "rows": 47,
+   "rows": 48,
    "file": "intraday_flow.parquet"
   },
   "leaders_daily": {

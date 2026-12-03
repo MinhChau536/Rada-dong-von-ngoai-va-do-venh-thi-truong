@@ -250,6 +250,36 @@ def update(force: bool = False, robustness: bool = True) -> Dict:
         return rec
 
 
+def _sessions_with_official() -> List:
+    """Các phiên đã có số liệu ĐÓNG CỬA chính thức của SSI trong kho (source='SSI')."""
+    if not db.table_exists("fact_daily_stock"):
+        return []
+    df = db.query_df("SELECT DISTINCT trade_date FROM fact_daily_stock WHERE source = 'SSI'")
+    return [pd.Timestamp(d).date() for d in df["trade_date"]]
+
+
+def _sql_dates(dates) -> str:
+    return "(" + ",".join(f"DATE '{d}'" for d in dates) + ")"
+
+
+def thin_stream(sessions) -> int:
+    """Phiên đã chốt: giữ MỖI KÊNH 1 tin/phút trong raw_stream (đủ dựng lại diễn biến trong phiên và làm bằng chứng
+    đã lưu luồng WebSocket theo yêu cầu đề bài), xóa phần còn lại – khoảng 98% số dòng."""
+    if not sessions or not db.table_exists("raw_stream"):
+        return 0
+    where = f"CAST(session_date AS DATE) IN {_sql_dates(sessions)}"
+    before = int(db.query_df(f"SELECT COUNT(*) n FROM raw_stream WHERE {where}")["n"].iat[0])
+    if not before:
+        return 0
+    db.execute(f"""DELETE FROM raw_stream WHERE id IN (
+                     SELECT id FROM (SELECT id, ROW_NUMBER() OVER (
+                         PARTITION BY session_date, channel, symbol, date_trunc('minute', recv_ts)
+                         ORDER BY recv_ts) AS rn
+                       FROM raw_stream WHERE {where}) WHERE rn > 1)""")
+    after = int(db.query_df(f"SELECT COUNT(*) n FROM raw_stream WHERE {where}")["n"].iat[0])
+    return before - after
+
+
 def prune_intraday(keep_sessions: Optional[int] = None) -> Dict:
     """Sau khi phiên đã có số liệu CHÍNH THỨC: bỏ phần dữ liệu chỉ phục vụ trong phiên để kho không phình to –
     kho phụ data/live.duckdb, ảnh chụp data/live_snapshot và các phiên luồng WebSocket cũ (giữ N phiên gần nhất
@@ -257,15 +287,16 @@ def prune_intraday(keep_sessions: Optional[int] = None) -> Dict:
     import shutil
 
     keep = int(keep_sessions if keep_sessions is not None else get("retention.stream_sessions", 3))
-    out: Dict = {"stream_sessions_removed": 0, "stream_rows_removed": 0, "files_removed": []}
+    out: Dict = {"stream_sessions_removed": 0, "stream_rows_removed": 0, "stream_rows_thinned": 0, "files_removed": []}
     if db.table_exists("raw_stream"):
         days = db.query_df("SELECT DISTINCT session_date FROM raw_stream ORDER BY session_date DESC")["session_date"]
-        old = [pd.Timestamp(d).date() for d in list(days)[keep:]]
+        days = [pd.Timestamp(d).date() for d in list(days)]
+        official = set(_sessions_with_official())
+        out["stream_rows_thinned"] = thin_stream([d for d in days[:keep] if d in official])
+        old = days[keep:]
         if old:
-            n = db.query_df("SELECT COUNT(*) n FROM raw_stream WHERE CAST(session_date AS DATE) IN "
-                            "(" + ",".join(f"DATE '{d}'" for d in old) + ")")["n"].iat[0]
-            db.execute("DELETE FROM raw_stream WHERE CAST(session_date AS DATE) IN "
-                       "(" + ",".join(f"DATE '{d}'" for d in old) + ")")
+            n = db.query_df(f"SELECT COUNT(*) n FROM raw_stream WHERE CAST(session_date AS DATE) IN {_sql_dates(old)}")["n"].iat[0]
+            db.execute(f"DELETE FROM raw_stream WHERE CAST(session_date AS DATE) IN {_sql_dates(old)}")
             out.update(stream_sessions_removed=len(old), stream_rows_removed=int(n))
     from src.data import live
     from tools import snapshot as snap
@@ -283,7 +314,7 @@ def prune_intraday(keep_sessions: Optional[int] = None) -> Dict:
         db.execute("CHECKPOINT")                      # trả lại dung lượng đã xóa cho tệp kho
     except Exception as exc:  # noqa: BLE001
         log.info("CHECKPOINT bỏ qua: %s", exc)
-    if out["stream_rows_removed"] or out["files_removed"]:
+    if out["stream_rows_removed"] or out["stream_rows_thinned"] or out["files_removed"]:
         log.info("Dọn dữ liệu trong phiên: %s", out)
     return out
 

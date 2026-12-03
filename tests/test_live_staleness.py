@@ -50,12 +50,60 @@ def test_prune_intraday_keeps_recent_sessions(monkeypatch, tmp_path):
     sql = []
     days = pd.DataFrame({"session_date": pd.to_datetime(["2026-12-03", "2026-12-02", "2026-12-01", "2026-11-30"])})
     monkeypatch.setattr(updater.db, "table_exists", lambda *a, **k: True)
-    monkeypatch.setattr(updater.db, "query_df", lambda s, *a, **k: days if "DISTINCT" in s else pd.DataFrame({"n": [5]}))
+    official = pd.DataFrame({"trade_date": pd.to_datetime(["2026-12-03", "2026-12-02", "2026-12-01"])})
+
+    def _q(sql, *a, **k):
+        if "fact_daily_stock" in sql:
+            return official                       # phiên đã có số đóng cửa chính thức
+        return days if "DISTINCT" in sql else pd.DataFrame({"n": [5]})
+
+    monkeypatch.setattr(updater.db, "query_df", _q)
     monkeypatch.setattr(updater.db, "execute", lambda s, *a, **k: sql.append(s))
     monkeypatch.setattr(live, "LIVE_DB", tmp_path / "live.duckdb")
     monkeypatch.setattr(live, "TMP_DB", tmp_path / "live_tmp.duckdb")
     (tmp_path / "live.duckdb").write_bytes(b"x")
     out = updater.prune_intraday(keep_sessions=3)
-    assert out["stream_sessions_removed"] == 1 and "2026-11-30" in sql[0]     # chỉ xóa phiên cũ nhất
-    assert "2026-12-03" not in sql[0] and "live.duckdb" in out["files_removed"]
+    drop = [q for q in sql if "DELETE" in q and "rn > 1" not in q]            # lệnh xóa hẳn phiên cũ
+    thin = [q for q in sql if "rn > 1" in q]                                  # lệnh làm gọn phiên đã chốt
+    assert out["stream_sessions_removed"] == 1 and "2026-11-30" in drop[0]    # chỉ xóa hẳn phiên cũ nhất
+    assert "2026-12-03" not in drop[0] and "2026-12-03" in thin[0]            # phiên gần nhất chỉ làm gọn
+    assert "live.duckdb" in out["files_removed"]
     assert any("CHECKPOINT" in s for s in sql)
+
+
+def test_thin_stream_keeps_one_message_per_minute(tmp_path):
+    """Cuối phiên: giữ mỗi kênh/mã 1 tin mỗi phút (đủ dựng lại diễn biến và làm bằng chứng luồng), xóa phần còn lại."""
+    import duckdb
+
+    from src.data import database as db, updater
+    p = tmp_path / "t.duckdb"
+    con = duckdb.connect(str(p))
+    con.execute("CREATE TABLE raw_stream (id BIGINT, recv_ts TIMESTAMP, session_date DATE, channel VARCHAR, "
+                "symbol VARCHAR, source VARCHAR, payload VARCHAR)")
+    rows = [(i, f"2026-12-03 09:{i // 6:02d}:{(i % 6) * 10:02d}", "2026-12-03", "indexsummary", "VNINDEX", "SSI", "{}")
+            for i in range(60)]                       # 10 phút × 6 tin/phút
+    rows += [(100 + i, "2026-12-03 09:00:05", "2026-12-03", "trade", f"S{i}", "SSI", "{}") for i in range(5)]
+    con.executemany("INSERT INTO raw_stream VALUES (?,?,?,?,?,?,?)", rows)
+    con.close()
+
+    import contextlib
+
+    @contextlib.contextmanager
+    def _connect(*a, **k):
+        c = duckdb.connect(str(p))
+        try:
+            yield c
+        finally:
+            c.close()
+
+    with _connect() as c:                             # chạy trực tiếp trên kho tạm, không đụng kho thật
+        updater.db = type("X", (), {
+            "table_exists": staticmethod(lambda *a, **k: True),
+            "query_df": staticmethod(lambda s, *a, **k: c.execute(s).df()),
+            "execute": staticmethod(lambda s, *a, **k: c.execute(s)),
+        })
+        removed = updater.thin_stream([__import__("datetime").date(2026, 12, 3)])
+        left = c.execute("SELECT channel, COUNT(*) n FROM raw_stream GROUP BY 1 ORDER BY 1").fetchall()
+    updater.db = db
+    assert removed == 50                              # 60 tin chỉ số → giữ 10 (mỗi phút 1)
+    assert dict(left) == {"indexsummary": 10, "trade": 5}     # mỗi mã một tin/phút → 5 mã giữ đủ 5

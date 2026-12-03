@@ -44,7 +44,7 @@ Web, PDF và bot cùng đọc một kho chỉ báo, nên số liệu ở cả ba
 | Tính năng | Mô tả |
 |---|---|
 | Số liệu trong phiên gần thời gian thực | Bộ ghi WebSocket theo dõi cả sàn HOSE; cứ ~90 giây dựng lại phiên tạm tính và tính lại toàn bộ chỉ báo (mỗi lượt ~30–40 giây) rồi đẩy lên bản công khai. Web tự làm mới, số liệu mới trong vòng 1–2 phút. Đợt ATO 09:00–09:15 chưa có lệnh khớp nên phiên tạm tính bắt đầu từ ~09:16 |
-| Chốt phiên và số chính thức | 15:05 chốt phiên từ luồng dữ liệu. Khi SSI công bố số cuối ngày, hệ thống tự tải và thay bản tạm tính |
+| Chốt phiên và số chính thức | 15:05 chốt tạm từ luồng để có kết quả ngay. Khi SSI công bố số cuối ngày (thường 15:30–16:00) hệ thống tải **toàn bộ số đóng cửa**, thay bản tạm tính, rồi **dọn dữ liệu trong phiên**: xóa kho phụ và ảnh chụp tạm tính, làm gọn tin WebSocket còn 1 tin/kênh/phút (giảm ~93%) và xóa hẳn các phiên cũ hơn `retention.stream_sessions`. Phân tích vĩ mô trong ngày chạy trên số đóng cửa |
 | Bản công khai tự cập nhật | Máy chủ đám mây không gọi được SSI (SSI chỉ cho IP đã đăng ký), nên máy cá nhân đẩy gói dữ liệu Parquet lên GitHub và Streamlit Cloud tự dựng lại |
 | Kiểu bảng điện | Độ sâu (số mã theo mức % giá), độ rộng theo từng phút, thanh khoản so với TB20 cùng thời điểm, 10 mã đẩy lên và 10 mã kéo xuống chỉ số, cung – cầu khối ngoại trong phiên |
 | Phân tích riêng của đề tài | Độ vênh D và phân vị 250 phiên, CR5, chỉ số loại trừ họ Vingroup, khối ngoại chuẩn hóa, trạng thái "khối nội hấp thụ", nghiên cứu sự kiện FTSE (CAAR, DiD), chẩn đoán 5 bước, kịch bản theo dõi |

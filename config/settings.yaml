@@ -187,6 +187,12 @@ portfolio:
 
 # Đẩy dữ liệu phiên mới lên GitHub sau khi tải xong số liệu cuối ngày → bản công khai (Streamlit Cloud) tự cập nhật.
 # Chỉ commit thư mục data/snapshot_delta (tools/publish_data.py). Đặt false nếu không muốn máy tự push.
+# ── Chỉ số ───────────────────────────────────────────────────────────────────
+index:
+  # SSI REST trả SAI điểm UPCoM (nhiều phiên là giá đóng cửa phiên trước, indexChange = 0) và không có nến ngày cho mã
+  # này; bản tin WebSocket cuối phiên mới khớp bảng giá iBoard → các mã dưới đây lấy điểm từ luồng khi có.
+  stream_authoritative: ["UPCOMINDEX"]
+
 # ── Giữ dữ liệu (dọn sau khi phiên đã có số chính thức) ──────────────────────
 retention:
   stream_sessions: 3          # số phiên gần nhất còn giữ tin WebSocket nguyên văn (raw_stream); cũ hơn thì xóa

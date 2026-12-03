@@ -44,7 +44,9 @@ def test_daily_index_keeps_reported_and_total_activity(tmp_path):
     facts = build_daily_index(path=path).set_index("trade_date")
     day = facts.loc[pd.Timestamp("2026-12-01").date()]
     assert day["reported_change"] == pytest.approx(0.78)
-    assert day["change"] == pytest.approx(-0.10)
+    # UPCoM: điểm lấy từ bản tin WebSocket cuối phiên (SSI REST trả sai), change suy từ chuỗi điểm đã sửa
+    assert day["value"] == pytest.approx(119.57)
+    assert day["change"] == pytest.approx(-0.14)
     assert day["vol"] == pytest.approx(2000)
     assert day["total_vol"] == pytest.approx(2500)
     assert day["total_tv"] == pytest.approx(10_000_000)
@@ -112,3 +114,33 @@ def test_index_change_quality_skips_missing_weekday_and_flags_source_conflict():
          "value": 119.71, "stream_value": 118.83},
     ]))
     assert conflict[0]["value"] == pytest.approx(0.88)
+
+
+def test_upcom_value_comes_from_stream_but_other_indices_keep_rest(tmp_path):
+    """SSI REST trả sai điểm UPCoM (có phiên là giá đóng cửa phiên trước, indexChange = 0) – chỉ mã khai báo ở
+    index.stream_authoritative mới lấy điểm từ luồng; VN-Index vẫn giữ nguyên số REST."""
+    path = tmp_path / "idx2.duckdb"
+    db.init_schema(path)
+    raw = pd.DataFrame([
+        {"trade_date": "2026-12-03", "index_code": "UPCOMINDEX", "source": "SSI",
+         "payload": json.dumps({"indexValue": "119.75", "indexChange": "0"})},
+        {"trade_date": "2026-12-03", "index_code": "VNINDEX", "source": "SSI",
+         "payload": json.dumps({"indexValue": "1649.74", "indexChange": "-20"})},
+    ])
+    raw["loaded_at"] = pd.Timestamp("2026-12-03")
+    db.upsert("raw_daily_index", raw, path=path)
+    stream = pd.DataFrame([
+        {"recv_ts": pd.Timestamp("2026-12-03 14:50"), "session_date": pd.Timestamp("2026-12-03").date(),
+         "channel": "indexsummary", "symbol": "HNXUPCOMINDEX", "source": "SSI",
+         "payload": json.dumps({"data": {"v": "120.34", "c": "0.59"}})},
+        {"recv_ts": pd.Timestamp("2026-12-03 14:50"), "session_date": pd.Timestamp("2026-12-03").date(),
+         "channel": "indexsummary", "symbol": "VNINDEX", "source": "SSI",
+         "payload": json.dumps({"data": {"v": "1649.00", "c": "-20.74"}})},
+    ])
+    with db.connect(path=path) as con:
+        con.register("_s2", stream)
+        con.execute("INSERT INTO raw_stream BY NAME SELECT * FROM _s2")
+    facts = build_daily_index(path=path).set_index("index_code")
+    assert facts.loc["UPCOMINDEX", "value"] == pytest.approx(120.34)      # khớp bảng giá iBoard
+    assert facts.loc["UPCOMINDEX", "reported_change"] == pytest.approx(0)  # số REST sai vẫn giữ để đối chiếu
+    assert facts.loc["VNINDEX", "value"] == pytest.approx(1649.74)        # REST của VN-Index đúng → giữ nguyên

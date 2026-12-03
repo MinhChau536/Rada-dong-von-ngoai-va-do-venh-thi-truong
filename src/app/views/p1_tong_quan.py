@@ -72,6 +72,9 @@ def render_index_cards(data: Dict) -> None:
             reported_change = last.get("reported_change")
             warnings = []
             stream_value = last.get("stream_value")
+            if code.upper() in {str(x).upper() for x in (get("index.stream_authoritative") or [])} and pd.isna(stream_value):
+                warnings.append("SSI REST trả sai điểm UPCoM (nhiều phiên là giá đóng cửa phiên trước); phiên này chưa có "
+                                "bản tin WebSocket cuối phiên nên điểm chỉ để tham khảo")
             if pd.notna(stream_value) and pd.notna(last["value"]) and abs(float(stream_value) - float(last["value"])) > 0.05:
                 warnings.append(f'SSI REST {fmt.num(last["value"])}; SSI WebSocket {fmt.num(stream_value)}')
             if pd.notna(reported_change) and pd.notna(chg) and abs(float(reported_change) - float(chg)) > 0.05:

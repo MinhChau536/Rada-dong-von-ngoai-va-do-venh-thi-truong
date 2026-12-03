@@ -16,7 +16,7 @@ from typing import List, Optional
 import numpy as np
 import pandas as pd
 
-from src.common.config import events, field_map, ftse_universe, control_group, stock_groups
+from src.common.config import events, field_map, ftse_universe, control_group, get, stock_groups
 from src.common.logging import get_logger
 from src.common.timeutil import consecutive_weekdays, now_vn
 from src.data import database as db
@@ -323,6 +323,17 @@ def build_daily_index(path: Optional[Path] = None) -> pd.DataFrame:
         observed = stream_values.get((row["trade_date"], row["index_code"]))
         if observed:
             df.loc[i, ["stream_value", "stream_change"]] = [observed["stream_value"], observed["stream_change"]]
+    # UPCoM: indexValue của SSI REST KHÔNG đáng tin (nhiều phiên trả đúng giá đóng cửa phiên TRƯỚC và indexChange = 0;
+    # SSI cũng không có nến ngày cho mã này). Bản tin WebSocket cuối phiên mới khớp bảng giá iBoard → ưu tiên luồng
+    # cho các mã khai báo ở index.stream_authoritative; phiên không có bản tin sau 14:44 thì giữ REST và để kiểm tra
+    # chất lượng gắn cảnh báo.
+    prefer = {str(x).upper() for x in (get("index.stream_authoritative") or [])}
+    if prefer:
+        use_stream = df["index_code"].str.upper().isin(prefer) & df["stream_value"].notna()
+        if use_stream.any():
+            log.info("Lấy điểm chỉ số từ luồng WebSocket cho %d dòng (%s) – SSI REST trả sai",
+                     int(use_stream.sum()), ", ".join(sorted(prefer)))
+            df.loc[use_stream, "value"] = df.loc[use_stream, "stream_value"]
     # Derive only across adjacent weekdays; if a weekday is missing, keep SSI's report rather than
     # presenting a multi-session gap as a one-session change.
     df = df.sort_values(["index_code", "trade_date"])

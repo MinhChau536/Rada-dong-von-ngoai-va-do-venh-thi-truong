@@ -374,15 +374,53 @@ def _wait_for_window(max_wait_h: float = 4.0) -> None:
 
 
 def _keep_awake(on: bool) -> None:
-    """Windows: SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) – chặn chế độ ngủ do không thao tác trong lúc
-    tiến trình còn chạy (không chặn khi người dùng chủ động gập máy/ngủ). Máy ngủ giữa phiên làm luồng dừng và mất dữ liệu."""
+    """Giữ máy thức trong lúc ghi luồng. Máy đời mới dùng Modern Standby (S0) – chỉ ES_SYSTEM_REQUIRED là chưa đủ, nên
+    kèm ES_AWAYMODE_REQUIRED và một 'power request' kiểu SYSTEM. Người dùng chủ động gập máy/bấm ngủ thì vẫn ngủ:
+    lúc đó luồng dừng, bộ ghi tự thoát sau stream.restart_after_sec và được bật lại bằng kết nối mới."""
     if sys.platform != "win32":
         return
+    import ctypes
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_AWAYMODE_REQUIRED = 0x80000000, 0x00000001, 0x00000040
     try:
-        import ctypes
-        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))
-    except Exception:  # noqa: BLE001
-        pass
+        k = ctypes.windll.kernel32
+        if on:
+            if not k.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_AWAYMODE_REQUIRED):
+                k.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)   # máy không hỗ trợ away mode
+        else:
+            k.SetThreadExecutionState(ES_CONTINUOUS)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("SetThreadExecutionState bỏ qua: %s", exc)
+    try:                                   # Modern Standby: power request mới thực sự giữ hệ thống chạy
+        _power_request(on)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("PowerSetRequest bỏ qua: %s", exc)
+
+
+_POWER = {"h": None}
+
+
+def _power_request(on: bool) -> None:
+    import ctypes
+    import ctypes.wintypes as wt
+
+    k = ctypes.windll.kernel32
+    if not on:
+        if _POWER["h"]:
+            k.PowerClearRequest(_POWER["h"], 0)      # PowerRequestSystemRequired
+            k.CloseHandle(_POWER["h"])
+            _POWER["h"] = None
+        return
+    if _POWER["h"]:
+        return
+
+    class _CTX(ctypes.Structure):
+        _fields_ = [("Version", wt.ULONG), ("Flags", wt.ULONG), ("Reason", wt.LPCWSTR)]
+
+    ctx = _CTX(0, 0x00000001, "FTSE Flow Radar đang ghi luồng SSI trong phiên")   # SIMPLE_STRING
+    k.PowerCreateRequest.restype = wt.HANDLE
+    h = k.PowerCreateRequest(ctypes.byref(ctx))
+    if h and h != wt.HANDLE(-1).value and k.PowerSetRequest(h, 0):
+        _POWER["h"] = h
 
 
 def _claim_lock() -> bool:

@@ -26,7 +26,6 @@ from src.app.components.ui import (colored, esc, header, kpi, md, pal, plot, sec
 from src.app.theme import ABSORB_COLORS, SESSION_COLORS, color_for
 from src.common import fmt
 from src.common.config import events, get
-from src.common.timeutil import consecutive_weekdays
 from src.finance.breadth import breadth_summary, session_label, session_type_label  # noqa: F401
 from src.finance.domestic import ABSORB_LABELS
 
@@ -69,28 +68,17 @@ def render_index_cards(data: Dict) -> None:
                             f'{fmt.num(total_tv / 1e9, 1)} tỷ')
             else:
                 activity = f'KL khớp: {fmt.num(last["vol"] / 1e6, 1)} tr'
-            reported_change = last.get("reported_change")
-            warnings = []
-            stream_value = last.get("stream_value")
-            if code.upper() in {str(x).upper() for x in (get("index.stream_authoritative") or [])} and pd.isna(stream_value):
-                warnings.append("SSI REST trả sai điểm UPCoM (nhiều phiên là giá đóng cửa phiên trước); phiên này chưa có "
-                                "bản tin WebSocket cuối phiên nên điểm chỉ để tham khảo")
-            if pd.notna(stream_value) and pd.notna(last["value"]) and abs(float(stream_value) - float(last["value"])) > 0.05:
-                warnings.append(f'SSI REST {fmt.num(last["value"])}; SSI WebSocket {fmt.num(stream_value)}')
-            if pd.notna(reported_change) and pd.notna(chg) and abs(float(reported_change) - float(chg)) > 0.05:
-                warnings.append(f'SSI báo {fmt.num(reported_change, 2, True)} điểm; '
-                                f'chuỗi điểm liền phiên cho {fmt.num(chg, 2, True)} điểm')
-            previous_date = h["trade_date"].iloc[-2] if len(h) > 1 else None
-            if previous_date is not None and not consecutive_weekdays(previous_date, d):
-                warnings.append("Thiếu dữ liệu một phiên ngày thường liền trước; đang dùng mức SSI báo cáo")
-            warning = "".join(f'<div class="ffr-meta">Lệch dữ liệu: {message}</div>' for message in warnings)
+            # Chênh lệch giữa các nguồn SSI vẫn được ghi vào data_quality_log và hiện ở trang Kiểm chứng &
+            # dữ liệu – thẻ chỉ số giữ gọn, chỉ hiện số liệu.
+            lo, hi = last.get("low"), last.get("high")
+            band = (f'<div class="ffr-meta"><span>Thấp–Cao: {fmt.num(lo, 1)} – {fmt.num(hi, 1)}</span></div>'
+                    if pd.notna(lo) and pd.notna(hi) else "")
             md(f'<div class="ffr-card"><div style="display:flex;justify-content:space-between"><div class="ffr-lbl">{name}</div>'
                f'<div class="ffr-lbl" style="letter-spacing:0">{d:%d/%m/%Y}</div></div>'
                f'<div class="ffr-val">{fmt.num(last["value"])}</div>'
                f'<div class="ffr-chg" style="color:{clr}">{fmt.arrow(chg)} {fmt.num(chg, 2, True)} ({fmt.pct(rc)})</div>'
                f'<div style="margin-top:4px">{spark(h["value"].tail(int(get("windows.sparkline_index", 40))), clr)}</div>'
-               f'<div class="ffr-meta"><span>Thấp–Cao: {fmt.num(last["low"], 1)} – {fmt.num(last["high"], 1)}</span></div>'
-               f'<div class="ffr-meta">{activity}</div>{warning}'
+               f'{band}<div class="ffr-meta">{activity}</div>'
                f'<div class="ffr-meta"><span>1Th {colored(r["1Th"], fmt.pct(r["1Th"], 1))} · YTD '
                f'{colored(r["YTD"], fmt.pct(r["YTD"], 1))}</span></div></div>')
 

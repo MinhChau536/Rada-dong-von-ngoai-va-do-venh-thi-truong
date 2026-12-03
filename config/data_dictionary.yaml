@@ -38,13 +38,15 @@ daily_index:            # SSI V3 indexSummary (+ open/high/low từ ohlc 1d)
   value:        {ssi: [indexValue],                              type: float, unit: "điểm",     verified: true, desc: "Điểm chỉ số"}
   change:       {ssi: [indexChange, Change],                     type: float, unit: "điểm",     verified: true, desc: "Thay đổi điểm"}
   ratio_change: {ssi: [indexChangePercentage, RatioChange],      type: float, unit: "%",        verified: true, desc: "Thay đổi %"}
+  total_vol:    {ssi: [totalTrade, TotalTradeVol],               type: float, unit: "cổ phiếu", verified: true, desc: "Tổng khối lượng giao dịch, gồm khớp lệnh và thỏa thuận"}
+  total_tv:     {ssi: [totalTradeValue, TotalTradeValue],         type: float, unit: VND,        verified: true, desc: "Tổng giá trị giao dịch, gồm khớp lệnh và thỏa thuận"}
   advances:     {ssi: [totalAdvanceStock, Advances],             type: int,   unit: "mã",       verified: true, desc: "Số mã tăng"}
   declines:     {ssi: [totalDeclineStock, Declines],             type: int,   unit: "mã",       verified: true, desc: "Số mã giảm"}
   no_changes:   {ssi: [totalNoChangeStock, NoChanges],           type: int,   unit: "mã",       verified: true, desc: "Số mã đứng"}
   ceilings:     {ssi: [totalCeilingStock, Ceilings],             type: int,   unit: "mã",       verified: true, desc: "Số mã trần"}
   floors:       {ssi: [totalFloorStock, Floors],                 type: int,   unit: "mã",       verified: true, desc: "Số mã sàn"}
-  vol:          {ssi: [totalMatch, TotalMatchVol],               type: float, unit: "cổ phiếu", verified: true, desc: "KL khớp"}
-  tv:           {ssi: [totalMatchValue, TotalMatchVal],          type: float, unit: VND,        verified: true, desc: "GTGD khớp"}
+  vol:          {ssi: [totalMatch, TotalMatchVol],               type: float, unit: "cổ phiếu", verified: true, desc: "KL khớp lệnh"}
+  tv:           {ssi: [totalMatchValue, TotalMatchVal],          type: float, unit: VND,        verified: true, desc: "GTGD khớp lệnh"}
   open:         {ssi: [open, OpenIndex],                         type: float, unit: "điểm",     verified: true, desc: "Mở cửa – ghép từ ohlc 1d của mã chỉ số"}
   high:         {ssi: [high, HighestIndex],                      type: float, unit: "điểm",     verified: true, desc: "Cao nhất – ghép từ ohlc 1d"}
   low:          {ssi: [low, LowestIndex],                        type: float, unit: "điểm",     verified: true, desc: "Thấp nhất – ghép từ ohlc 1d"}

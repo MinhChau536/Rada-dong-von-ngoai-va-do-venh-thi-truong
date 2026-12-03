@@ -26,6 +26,7 @@ from src.app.components.ui import (colored, esc, header, kpi, md, pal, plot, sec
 from src.app.theme import ABSORB_COLORS, SESSION_COLORS, color_for
 from src.common import fmt
 from src.common.config import events, get
+from src.common.timeutil import consecutive_weekdays
 from src.finance.breadth import breadth_summary, session_label, session_type_label  # noqa: F401
 from src.finance.domestic import ABSORB_LABELS
 
@@ -62,14 +63,33 @@ def render_index_cards(data: Dict) -> None:
             chg, rc = last["change"], last["ratio_change"]
             clr = color_for(chg, p)
             r = period_returns(h.set_index("trade_date")["value"])
+            total_vol, total_tv = last.get("total_vol"), last.get("total_tv")
+            if pd.notna(total_vol) and pd.notna(total_tv):
+                activity = (f'Tổng KL/GT: {fmt.num(total_vol / 1e6, 1)} tr · '
+                            f'{fmt.num(total_tv / 1e9, 1)} tỷ')
+            else:
+                activity = f'KL khớp: {fmt.num(last["vol"] / 1e6, 1)} tr'
+            reported_change = last.get("reported_change")
+            warnings = []
+            stream_value = last.get("stream_value")
+            if pd.notna(stream_value) and pd.notna(last["value"]) and abs(float(stream_value) - float(last["value"])) > 0.05:
+                warnings.append(f'SSI REST {fmt.num(last["value"])}; SSI WebSocket {fmt.num(stream_value)}')
+            if pd.notna(reported_change) and pd.notna(chg) and abs(float(reported_change) - float(chg)) > 0.05:
+                warnings.append(f'SSI báo {fmt.num(reported_change, 2, True)} điểm; '
+                                f'chuỗi điểm liền phiên cho {fmt.num(chg, 2, True)} điểm')
+            previous_date = h["trade_date"].iloc[-2] if len(h) > 1 else None
+            if previous_date is not None and not consecutive_weekdays(previous_date, d):
+                warnings.append("Thiếu dữ liệu một phiên ngày thường liền trước; đang dùng mức SSI báo cáo")
+            warning = "".join(f'<div class="ffr-meta">Lệch dữ liệu: {message}</div>' for message in warnings)
             md(f'<div class="ffr-card"><div style="display:flex;justify-content:space-between"><div class="ffr-lbl">{name}</div>'
                f'<div class="ffr-lbl" style="letter-spacing:0">{d:%d/%m/%Y}</div></div>'
                f'<div class="ffr-val">{fmt.num(last["value"])}</div>'
                f'<div class="ffr-chg" style="color:{clr}">{fmt.arrow(chg)} {fmt.num(chg, 2, True)} ({fmt.pct(rc)})</div>'
                f'<div style="margin-top:4px">{spark(h["value"].tail(int(get("windows.sparkline_index", 40))), clr)}</div>'
                f'<div class="ffr-meta"><span>Thấp–Cao: {fmt.num(last["low"], 1)} – {fmt.num(last["high"], 1)}</span></div>'
-               f'<div class="ffr-meta"><span>KL: {fmt.num(last["vol"] / 1e6, 1)} tr</span><span>1Th '
-               f'{colored(r["1Th"], fmt.pct(r["1Th"], 1))} · YTD {colored(r["YTD"], fmt.pct(r["YTD"], 1))}</span></div></div>')
+               f'<div class="ffr-meta">{activity}</div>{warning}'
+               f'<div class="ffr-meta"><span>1Th {colored(r["1Th"], fmt.pct(r["1Th"], 1))} · YTD '
+               f'{colored(r["YTD"], fmt.pct(r["YTD"], 1))}</span></div></div>')
 
 
 # ── (b) chất lượng xu hướng ───────────────────────────────────────────────────
@@ -339,6 +359,7 @@ def render() -> None:
     # ── A. Toàn thị trường ──
     _scope("Toàn thị trường", "VN-Index · VN30 · HNX-Index · UPCoM-Index")
     render_index_cards(data)
+    st.caption("KL/GT tổng gồm khớp lệnh và thỏa thuận; các chỉ báo vẫn dùng số khớp lệnh.")
     with W.card("p1_chart"):
         W.title("Diễn biến chỉ số", "Chọn chỉ số, kỳ và kiểu biểu đồ · tab thứ hai so sánh hiệu suất 4 chỉ số")
         t1, t2 = st.tabs(["Biểu đồ chỉ số", "So sánh hiệu suất"])
@@ -361,6 +382,8 @@ def render() -> None:
         W.w_liquidity(D)
     with W.card("p1_lead"):
         W.w_impact(D)
+        st.caption("Đóng góp điểm là ước tính theo vốn hóa toàn phần, chưa áp dụng free-float/giới hạn tỷ trọng VN-Index; "
+                   "không phải phân bổ chính thức.")
         if st.button("Xem chi tiết dẫn dắt & độ vênh →", key="p1_to_p2"):
             st.switch_page(st.session_state["_pages"]["dan-dat"])
     c1, c2 = st.columns([1, 1.35], gap="small")

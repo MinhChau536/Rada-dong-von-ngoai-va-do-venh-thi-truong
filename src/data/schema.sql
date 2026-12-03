@@ -52,8 +52,16 @@ CREATE TABLE IF NOT EXISTS fact_daily_index (
     trade_date DATE NOT NULL, index_code VARCHAR NOT NULL, source VARCHAR NOT NULL,
     value DOUBLE, change DOUBLE, ratio_change DOUBLE, open DOUBLE, high DOUBLE, low DOUBLE,
     advances INTEGER, declines INTEGER, no_changes INTEGER, ceilings INTEGER, floors INTEGER,
-    vol DOUBLE, tv DOUBLE, loaded_at TIMESTAMP,
+    vol DOUBLE, tv DOUBLE, total_vol DOUBLE, total_tv DOUBLE, reported_change DOUBLE, reported_ratio_change DOUBLE,
+    stream_value DOUBLE, stream_change DOUBLE,
+    loaded_at TIMESTAMP,
     PRIMARY KEY (trade_date, index_code));
+ALTER TABLE fact_daily_index ADD COLUMN IF NOT EXISTS total_vol DOUBLE;
+ALTER TABLE fact_daily_index ADD COLUMN IF NOT EXISTS total_tv DOUBLE;
+ALTER TABLE fact_daily_index ADD COLUMN IF NOT EXISTS reported_change DOUBLE;
+ALTER TABLE fact_daily_index ADD COLUMN IF NOT EXISTS reported_ratio_change DOUBLE;
+ALTER TABLE fact_daily_index ADD COLUMN IF NOT EXISTS stream_value DOUBLE;
+ALTER TABLE fact_daily_index ADD COLUMN IF NOT EXISTS stream_change DOUBLE;
 
 CREATE TABLE IF NOT EXISTS fact_intraday (
     ts TIMESTAMP NOT NULL, symbol VARCHAR NOT NULL, source VARCHAR NOT NULL,

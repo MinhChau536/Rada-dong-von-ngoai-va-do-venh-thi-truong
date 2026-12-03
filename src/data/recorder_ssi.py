@@ -296,6 +296,7 @@ def _run_stream(Auth, Stream, cfg, rec, syms, symbols, seconds, t_end) -> Dict:
             every = float(get("stream.live_build_sec", 120))
             last_build = time.monotonic() - every + 20          # lượt dựng đầu tiên sau ~20 giây nhận luồng
             builder: Optional[threading.Thread] = None
+            restart = False
 
             def _build(force: bool = False) -> None:
                 try:
@@ -320,6 +321,12 @@ def _run_stream(Auth, Stream, cfg, rec, syms, symbols, seconds, t_end) -> Dict:
                         builder.start()
                         last_build = time.monotonic()
                     rec.check_silence()
+                    quiet = time.monotonic() - rec.last_msg
+                    if (t_end is None and in_session()                 # máy ngủ / mất mạng: kết nối cũ không tự sống lại
+                            and quiet > float(get("stream.restart_after_sec", 420))):
+                        log.warning("Luồng im lặng %.0f phút – thoát để bộ ghi được bật lại với kết nối mới", quiet / 60)
+                        restart = True
+                        break
                     if t_end is not None:
                         if time.monotonic() >= t_end:
                             break
@@ -329,7 +336,7 @@ def _run_stream(Auth, Stream, cfg, rec, syms, symbols, seconds, t_end) -> Dict:
                 log.info("Dừng theo yêu cầu")
             finally:
                 rec.flush()
-                if live_on and t_end is None:            # lượt dựng cuối với giá chốt sau ATC
+                if live_on and t_end is None and not restart:   # lượt dựng cuối với giá chốt sau ATC
                     if builder and builder.is_alive():
                         builder.join(timeout=120)
                     _build(force=True)

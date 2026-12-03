@@ -18,7 +18,7 @@ import pandas as pd
 
 from src.common.config import events, field_map, ftse_universe, control_group, stock_groups
 from src.common.logging import get_logger
-from src.common.timeutil import now_vn
+from src.common.timeutil import consecutive_weekdays, now_vn
 from src.data import database as db
 from src.ssi_api.ssi_client import reenrich_stock
 
@@ -26,7 +26,8 @@ log = get_logger(__name__)
 
 NUM_STOCK = ["ref", "ceiling", "floor", "open", "high", "low", "close", "vol", "tv", "vol_pt", "tv_pt",
              "fb_vol", "fs_vol", "fb", "fs", "remain"]
-NUM_INDEX = ["value", "change", "ratio_change", "open", "high", "low", "vol", "tv"]
+NUM_INDEX = ["value", "change", "ratio_change", "reported_change", "reported_ratio_change",
+             "open", "high", "low", "vol", "tv", "total_vol", "total_tv", "stream_value", "stream_change"]
 INT_INDEX = ["advances", "declines", "no_changes", "ceilings", "floors"]
 
 
@@ -297,14 +298,39 @@ def build_daily_index(path: Optional[Path] = None) -> pd.DataFrame:
         df[c] = _num(df[c]) if c in df.columns else np.nan
     for c in INT_INDEX:
         df[c] = _num(df[c]).astype("Int64") if c in df.columns else pd.NA
+    df["reported_change"] = df["change"]
+    df["reported_ratio_change"] = df["ratio_change"]
+    df["stream_value"], df["stream_change"] = np.nan, np.nan
     qrows: list = []
     df = _dedupe(df, ["trade_date", "index_code"], "daily_index", qrows)
-    # Thay đổi điểm = điểm phiên này − điểm phiên liền trước của cùng chỉ số (đúng cách bảng giá SSI hiển thị);
-    # chỉ giữ số indexChange của SSI ở phiên đầu chuỗi hoặc khi thiếu phiên liền trước (cách > 7 ngày)
+    stream = db.query_df("SELECT session_date, recv_ts, symbol, payload FROM raw_stream "
+                         "WHERE channel = 'indexsummary' AND source = 'SSI' ORDER BY recv_ts", path=path)
+    stream_values = {}
+    aliases = {"VNINDEX": "VNINDEX", "VN30": "VN30", "HNXINDEX": "HNXINDEX",
+               "UPCOMINDEX": "UPCOMINDEX", "HNXUPCOMINDEX": "UPCOMINDEX"}
+    for r in stream.itertuples():
+        if pd.Timestamp(r.recv_ts).strftime("%H:%M") < "14:44":
+            continue
+        code = aliases.get(str(r.symbol).upper())
+        if not code:
+            continue
+        body = json.loads(r.payload)
+        body = body.get("data") if isinstance(body.get("data"), dict) else body
+        key = (pd.Timestamp(r.session_date).date(), code)
+        stream_values[key] = {"stream_value": _num(pd.Series([body.get("v")])).iat[0],
+                              "stream_change": _num(pd.Series([body.get("c")])).iat[0]}
+    for i, row in df.iterrows():
+        observed = stream_values.get((row["trade_date"], row["index_code"]))
+        if observed:
+            df.loc[i, ["stream_value", "stream_change"]] = [observed["stream_value"], observed["stream_change"]]
+    # Derive only across adjacent weekdays; if a weekday is missing, keep SSI's report rather than
+    # presenting a multi-session gap as a one-session change.
     df = df.sort_values(["index_code", "trade_date"])
     prev_v = df.groupby("index_code")["value"].shift(1)
     prev_d = pd.to_datetime(df.groupby("index_code")["trade_date"].shift(1))
-    ok = prev_v.notna() & ((pd.to_datetime(df["trade_date"]) - prev_d).dt.days <= 7) & df["value"].notna()
+    adjacent = pd.Series([consecutive_weekdays(a, b) if pd.notna(a) else False
+                          for a, b in zip(prev_d, df["trade_date"])], index=df.index)
+    ok = prev_v.notna() & adjacent & df["value"].notna()
     df.loc[ok, "change"] = (df.loc[ok, "value"] - prev_v[ok]).round(2)
     df.loc[ok, "ratio_change"] = (df.loc[ok, "change"] / prev_v[ok] * 100).round(2)
     df["loaded_at"] = now_vn().replace(tzinfo=None)

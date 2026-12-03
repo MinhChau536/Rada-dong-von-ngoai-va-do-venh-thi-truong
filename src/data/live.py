@@ -26,7 +26,7 @@ from typing import Dict, Optional
 import numpy as np
 import pandas as pd
 
-from src.common.config import abs_path
+from src.common.config import abs_path, get
 from src.common.logging import get_logger
 from src.common.timeutil import now_vn
 from src.data import database as db
@@ -169,9 +169,19 @@ def index_rows(state: Dict, today: date) -> pd.DataFrame:
             continue
         f = lambda k: pd.to_numeric(d.get(k), errors="coerce")  # noqa: E731
         bars = _bars(std, today) if src_label != "NEO" else pd.DataFrame()   # NEO: không gọi SSI REST
+        if src_label == "NEO":
+            total_vol, total_tv = f("tq"), f("tv")
+        else:
+            tq, tv, tqp, tvp = f("tq"), f("tv"), f("tqp"), f("tvp")
+            total_vol = tq + tqp if pd.notna(tq) and pd.notna(tqp) else np.nan
+            total_tv = tv + tvp if pd.notna(tv) and pd.notna(tvp) else np.nan
         row = {"trade_date": today, "index_code": std, "source": src_label, "value": f("v"), "change": f("c"),
-               "ratio_change": f("cr"), "advances": f("adv"), "declines": f("dec"), "no_changes": f("nc"),
+               "ratio_change": f("cr"), "reported_change": f("c"), "reported_ratio_change": f("cr"),
+               "advances": f("adv"), "declines": f("dec"), "no_changes": f("nc"),
                "ceilings": f("ce"), "floors": f("fl"), "vol": f("tq"), "tv": f("tv"),
+               "total_vol": total_vol, "total_tv": total_tv,
+               "stream_value": f("v") if src_label != "NEO" else np.nan,
+               "stream_change": f("c") if src_label != "NEO" else np.nan,
                "open": float(bars["open"].iloc[0]) if not bars.empty else np.nan,
                "high": float(bars["high"].max()) if not bars.empty else np.nan,
                "low": float(bars["low"].min()) if not bars.empty else np.nan}
@@ -184,9 +194,40 @@ def index_rows(state: Dict, today: date) -> pd.DataFrame:
     return df
 
 
+def _ref_now() -> pd.Timestamp:
+    """Mốc so tuổi của tin cuối: trong phiên là bây giờ, sau 15:00 là giờ đóng cửa (tin ATC vốn dĩ cũ hơn)."""
+    n = pd.Timestamp(now_vn().replace(tzinfo=None))
+    hh, mm = (get("session.close", "15:00") + ":00").split(":")[:2]
+    close = n.normalize() + pd.Timedelta(hours=int(hh), minutes=int(mm))
+    return min(n, close)
+
+
+def tick_age(state: Dict) -> Optional[float]:
+    """Số giây kể từ lệnh khớp cuối cùng trong luồng (None nếu chưa có tin nào)."""
+    last = max((str(t.get("trading_time", "")) for t in state.get("trade", {}).values()), default="")
+    if len(last) < 19:
+        return None
+    try:
+        ts = pd.Timestamp(last[:19].replace("/", "-"))
+    except ValueError:
+        return None
+    return float((_ref_now() - ts).total_seconds())
+
+
+def stale(state: Dict) -> Optional[float]:
+    """Tuổi tin cuối nếu luồng đã ngừng quá lâu (máy ngủ, mất mạng) – số liệu không còn phản ánh thị trường."""
+    age = tick_age(state)
+    lim = float(get("stream.max_tick_age_sec", 300))
+    return age if age is not None and age > lim else None
+
+
 def build(state: Dict) -> Optional[Dict]:
     """Dựng kho phụ data/live.duckdb cho phiên hôm nay. Trả thông tin tóm tắt hoặc None nếu chưa đủ dữ liệu."""
     from src.analytics import pipeline
+    age = stale(state)
+    if age is not None:            # luồng đã ngừng (vd. máy ngủ) → KHÔNG dựng phiên tạm tính từ số liệu cũ
+        log.warning("Luồng ngừng %.0f phút (lệnh khớp cuối đã cũ) – bỏ lượt dựng phiên tạm tính", age / 60)
+        return None
     t0 = time.time()
     today = now_vn().date()
     main_last = db.query_df("SELECT MAX(trade_date) d FROM fact_daily_stock")["d"].iat[0]
@@ -300,7 +341,8 @@ def promote(state: Dict) -> Optional[Dict]:  # noqa: C901
         payload = {"tradingDate": day_s, "indexId": r.index_code, "indexValue": r.value, "indexChange": r.change,
                    "indexChangePercentage": r.ratio_change, "totalAdvanceStock": r.advances, "totalDeclineStock": r.declines,
                    "totalNoChangeStock": r.no_changes, "totalCeilingStock": r.ceilings, "totalFloorStock": r.floors,
-                   "totalMatch": r.vol, "totalMatchValue": r.tv, "open": r.open, "high": r.high, "low": r.low,
+                   "totalMatch": r.vol, "totalMatchValue": r.tv, "totalTrade": r.total_vol, "totalTradeValue": r.total_tv,
+                   "open": r.open, "high": r.high, "low": r.low,
                    "_provisional": "websocket"}
         payload = {k: (None if v is pd.NA or (isinstance(v, float) and v != v) else v) for k, v in payload.items()}
         irecs.append({"trade_date": today, "index_code": r.index_code, "source": src_w, "loaded_at": ts,
@@ -339,4 +381,12 @@ def meta(path: Path = LIVE_DB) -> Optional[Dict]:
     main_last = db.query_df("SELECT MAX(trade_date) d FROM indicator_daily")["d"].iat[0]
     if main_last is not None and pd.Timestamp(main_last) >= pd.Timestamp(r["session_date"]):
         return None
+    tick = str(r.get("last_tick") or "")                 # tin cuối quá cũ → không còn là số liệu trực tiếp
+    if len(tick) >= 19:
+        try:
+            age = (_ref_now() - pd.Timestamp(tick[:19].replace("/", "-"))).total_seconds()
+        except ValueError:
+            age = 0.0
+        if age > float(get("stream.max_live_age_sec", 600)):
+            return None
     return r

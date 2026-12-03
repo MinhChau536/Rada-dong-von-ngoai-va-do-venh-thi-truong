@@ -61,7 +61,21 @@ def _refresh_live(snapshot) -> bool:
     if not hasattr(snapshot, "live_stamp"):            # module cũ còn trong bộ nhớ – lần chạy sau sẽ nạp lại
         return False
     cur = snapshot.live_stamp()
-    if not cur or _LIVE_SEEN["v"] == cur:
+    if not cur:                       # GitHub không còn ảnh chụp trong phiên (phiên đã có số chính thức)
+        from src.data import live     # → bỏ kho phụ cũ để trang thôi hiện số liệu tạm tính đã lỗi thời
+        dropped = False
+        for f in (Path(live.LIVE_DB), Path(str(live.LIVE_DB) + ".wal"), snapshot.LIVE_STAMP):
+            try:
+                if f.exists():
+                    f.unlink()
+                    dropped = True
+            except OSError:
+                pass
+        if dropped:
+            log.info("Đã bỏ kho phụ phiên tạm tính (GitHub chỉ còn số liệu chính thức)")
+        _LIVE_SEEN["v"] = None
+        return dropped
+    if _LIVE_SEEN["v"] == cur:
         return False
     try:
         have = snapshot.LIVE_STAMP.read_text(encoding="utf-8") if snapshot.LIVE_STAMP.exists() else ""

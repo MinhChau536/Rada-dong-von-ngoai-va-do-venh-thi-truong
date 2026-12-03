@@ -403,14 +403,18 @@ def w_breadth2(D: Dict) -> None:
 def _impact_fig(df: pd.DataFrame, h: int = 380) -> go.Figure:
     p = pal()
     ret = (df["ret"] * 100) if "ret" in df else pd.Series(np.nan, index=df.index)
+    lab = [f"{sym}<br>{fmt.num(c, 2, True)}" for sym, c in zip(df["symbol"], df["C"])]
     fig = go.Figure(go.Bar(x=df["symbol"], y=df["C"], marker_color=[color_for(c, p) for c in df["C"]],
-                           text=df["symbol"], textposition="outside", cliponaxis=False, textfont=dict(size=12.5),
+                           text=lab, textposition="outside", cliponaxis=False, textfont=dict(size=12),
                            customdata=np.c_[df["C"], ret],
                            hovertemplate="<b>%{x}</b><br>Đóng góp %{customdata[0]:+.2f} điểm"
                                          "<br>Giá %{customdata[1]:+.2f}%<extra></extra>"))
     _fig(fig, h)
-    span = float(df["C"].abs().max() or 1) * 1.25
-    fig.update_yaxes(range=[-span, span], zeroline=True, zerolinecolor="#94A3B8", title_text="điểm")
+    # trục theo đúng khoảng giá trị thật (không đối xứng): phiên có một mã rất lớn thì các cột nhỏ vẫn nhìn thấy được
+    lo, hi = min(0.0, float(df["C"].min())), max(0.0, float(df["C"].max()))
+    pad = max(hi - lo, 1e-6) * 0.18
+    fig.update_yaxes(range=[lo - pad, hi + pad], zeroline=True, zerolinecolor="#94A3B8", zerolinewidth=1.5,
+                     title_text="điểm")
     fig.update_xaxes(type="category", showticklabels=False)
     return fig
 

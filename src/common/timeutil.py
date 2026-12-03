@@ -39,6 +39,14 @@ def in_recorder_window(ts: datetime | None = None) -> bool:
     return _t(get("session.recorder_start", "08:55")) <= ts.time() <= _t(get("session.recorder_end", "15:05"))
 
 
+def consecutive_weekdays(previous, current) -> bool:
+    """True when two dates have no intervening weekday; exchange holidays are deliberately not inferred."""
+    previous, current = pd.Timestamp(previous).normalize(), pd.Timestamp(current).normalize()
+    if pd.isna(previous) or pd.isna(current) or current <= previous:
+        return False
+    return pd.bdate_range(previous + pd.Timedelta(days=1), current - pd.Timedelta(days=1)).empty
+
+
 def parse_ssi_date(s) -> pd.Timestamp:
     """SSI FastConnect V3 trả tradingDate dạng 'yyyy/mm/dd' (nến phút: 'yyyy/mm/dd HH:MM:SS'); bản cũ 'dd/mm/yyyy'."""
     txt = str(s or "").strip()

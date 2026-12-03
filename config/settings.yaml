@@ -148,6 +148,9 @@ stream:
   flush_rows: 200
   live_build: true            # trong phiên: dựng phiên tạm tính từ luồng cả sàn HOSE cho web (src/data/live.py)
   live_build_sec: 90          # chu kỳ dựng (giây); mỗi lượt mất ~30–40 giây → số liệu trên web mới trong vòng 1–2 phút
+  max_tick_age_sec: 300       # lệnh khớp cuối cũ hơn 5 phút (máy ngủ, mất mạng) → KHÔNG dựng phiên tạm tính từ số cũ
+  max_live_age_sec: 600       # phiên tạm tính có tin cuối cũ hơn 10 phút → giao diện thôi coi là TRỰC TIẾP
+  restart_after_sec: 420      # luồng im lặng quá 7 phút trong phiên → bộ ghi thoát để được bật lại bằng kết nối mới
 
 # ── Lịch phiên & tác vụ (giờ Việt Nam) ───────────────────────────────────────
 session:
@@ -184,6 +187,10 @@ portfolio:
 
 # Đẩy dữ liệu phiên mới lên GitHub sau khi tải xong số liệu cuối ngày → bản công khai (Streamlit Cloud) tự cập nhật.
 # Chỉ commit thư mục data/snapshot_delta (tools/publish_data.py). Đặt false nếu không muốn máy tự push.
+# ── Giữ dữ liệu (dọn sau khi phiên đã có số chính thức) ──────────────────────
+retention:
+  stream_sessions: 3          # số phiên gần nhất còn giữ tin WebSocket nguyên văn (raw_stream); cũ hơn thì xóa
+
 publish:
   auto_push: true            # sau khi chốt số liệu cuối ngày: đẩy data/snapshot_delta
   live_push: true            # trong phiên: đẩy số liệu tạm tính của hôm nay (data/live_snapshot) để bản công khai cập nhật theo phút

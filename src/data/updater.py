@@ -22,6 +22,7 @@ import json
 import os
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from datetime import date
 from typing import Dict, Iterator, List, Optional
 
@@ -29,7 +30,7 @@ import pandas as pd
 
 from src.common.config import abs_path, get, ssi_configured
 from src.common.logging import get_logger
-from src.common.timeutil import now_vn
+from src.common.timeutil import in_session, now_vn
 from src.data import database as db
 
 log = get_logger(__name__)
@@ -240,11 +241,51 @@ def update(force: bool = False, robustness: bool = True) -> Dict:
         else:
             rec["status"] = "up_to_date"
             log.info("Không có phiên mới (raw tới %s) – bỏ qua dựng lại", mid["raw_stock"])
+        if rec["status"] == "updated" and not in_session():
+            rec["pruned"] = prune_intraday()         # có số chính thức → bỏ dữ liệu trong phiên, kho khỏi phình
         rec["after"] = coverage()
         rec["seconds"] = round(time.time() - t0, 1)
         _write_status(rec)
         log.info("Cập nhật %s: dữ liệu tới %s (%.0f giây)", rec["status"], rec["after"]["indicators"], rec["seconds"])
         return rec
+
+
+def prune_intraday(keep_sessions: Optional[int] = None) -> Dict:
+    """Sau khi phiên đã có số liệu CHÍNH THỨC: bỏ phần dữ liệu chỉ phục vụ trong phiên để kho không phình to –
+    kho phụ data/live.duckdb, ảnh chụp data/live_snapshot và các phiên luồng WebSocket cũ (giữ N phiên gần nhất
+    làm bằng chứng đã lưu luồng, theo yêu cầu của đề). Số liệu phiên (fact_*, indicator_*) giữ nguyên."""
+    import shutil
+
+    keep = int(keep_sessions if keep_sessions is not None else get("retention.stream_sessions", 3))
+    out: Dict = {"stream_sessions_removed": 0, "stream_rows_removed": 0, "files_removed": []}
+    if db.table_exists("raw_stream"):
+        days = db.query_df("SELECT DISTINCT session_date FROM raw_stream ORDER BY session_date DESC")["session_date"]
+        old = [pd.Timestamp(d).date() for d in list(days)[keep:]]
+        if old:
+            n = db.query_df("SELECT COUNT(*) n FROM raw_stream WHERE CAST(session_date AS DATE) IN "
+                            "(" + ",".join(f"DATE '{d}'" for d in old) + ")")["n"].iat[0]
+            db.execute("DELETE FROM raw_stream WHERE CAST(session_date AS DATE) IN "
+                       "(" + ",".join(f"DATE '{d}'" for d in old) + ")")
+            out.update(stream_sessions_removed=len(old), stream_rows_removed=int(n))
+    from src.data import live
+    from tools import snapshot as snap
+    for f in (live.LIVE_DB, live.TMP_DB, Path(str(live.LIVE_DB) + ".wal"), snap.LIVE_STAMP):
+        try:
+            if Path(f).exists():
+                Path(f).unlink()
+                out["files_removed"].append(Path(f).name)
+        except OSError as exc:  # noqa: PERF203 – tệp đang mở ở tiến trình khác: lần sau xóa
+            log.info("Chưa xóa được %s: %s", Path(f).name, exc)
+    if snap.LIVE_SNAP.exists():
+        shutil.rmtree(snap.LIVE_SNAP, ignore_errors=True)
+        out["files_removed"].append(snap.LIVE_SNAP.name)
+    try:
+        db.execute("CHECKPOINT")                      # trả lại dung lượng đã xóa cho tệp kho
+    except Exception as exc:  # noqa: BLE001
+        log.info("CHECKPOINT bỏ qua: %s", exc)
+    if out["stream_rows_removed"] or out["files_removed"]:
+        log.info("Dọn dữ liệu trong phiên: %s", out)
+    return out
 
 
 def last_status() -> Dict:

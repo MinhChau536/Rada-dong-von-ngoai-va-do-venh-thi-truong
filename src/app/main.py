@@ -153,11 +153,13 @@ if public_mode():
         _msg = (f"<b>Bản công khai chỉ xem</b> · ● TRỰC TIẾP phiên <b>{_last:%d/%m/%Y}</b> – số liệu tạm tính lúc "
                 f"<b>{str(_li.get('built_at'))[11:16]}</b>, tự cập nhật ~2 phút/lần.")
     elif _in_sess():                           # trong giờ giao dịch nhưng chưa có lệnh khớp (phiên ATO khớp lúc 09:15)
-        _msg = (f"<b>Bản công khai chỉ xem</b> · đang trong phiên <b>{_now():%d/%m/%Y}</b> – chờ số liệu khớp lệnh đầu tiên "
-                f"(đợt ATO khớp lúc 09:15); trang tự cập nhật. Đang hiển thị phiên <b>{_last:%d/%m/%Y}</b>.")
+        _msg = (f"<b>Bản công khai chỉ xem</b> · chưa nhận dữ liệu phiên hôm nay "
+                f"<b>{_now():%d/%m/%Y}</b>; đang hiển thị phiên <b>{_last:%d/%m/%Y}</b>. "
+                "Máy deploy không gọi trực tiếp SSI; máy thu có IP được SSI cho phép cần chạy và đẩy snapshot lên GitHub.")
     else:
         _msg = (f"<b>Bản công khai chỉ xem</b> · dữ liệu SSI FastConnect tới phiên <b>{_last:%d/%m/%Y}</b> · "
-                "trong phiên cập nhật ~2 phút/lần, sau đóng cửa thay bằng số liệu chính thức.")
+                "trong phiên chỉ cập nhật khi máy thu SSI chạy và đẩy snapshot lên GitHub (thường 1–3 phút); "
+                "sau đóng cửa thay bằng số liệu chính thức.")
     md(f'<div class="ffr-note" data-stamp="{_st}">🌐 <span>{_msg}</span></div>')
 else:
     _autoupdate_notice()

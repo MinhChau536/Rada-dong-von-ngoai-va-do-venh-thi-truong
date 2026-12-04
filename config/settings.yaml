@@ -150,6 +150,7 @@ stream:
   live_build_sec: 90          # chu kỳ dựng (giây); mỗi lượt mất ~30–40 giây → số liệu trên web mới trong vòng 1–2 phút
   max_tick_age_sec: 300       # lệnh khớp cuối cũ hơn 5 phút (máy ngủ, mất mạng) → KHÔNG dựng phiên tạm tính từ số cũ
   max_live_age_sec: 600       # phiên tạm tính có tin cuối cũ hơn 10 phút → giao diện thôi coi là TRỰC TIẾP
+  bootstrap_budget_sec: 20    # mỗi lượt dựng chỉ dành tối đa 20 giây gọi REST bù giá mã chưa khớp lệnh
   restart_after_sec: 420      # luồng im lặng quá 7 phút trong phiên → bộ ghi thoát để được bật lại bằng kết nối mới
 
 # ── Lịch phiên & tác vụ (giờ Việt Nam) ───────────────────────────────────────

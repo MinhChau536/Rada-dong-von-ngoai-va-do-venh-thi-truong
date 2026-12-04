@@ -35,7 +35,7 @@ log = get_logger(__name__)
 LIVE_DB = abs_path("data/live.duckdb")
 TMP_DB = abs_path("data/live_build.duckdb")
 HIST_SESSIONS = 320          # đủ cho phân vị 250 phiên, z 60 phiên, MA50
-BOOT_PER_BUILD = 400         # khởi động giữa phiên: bù mọi mã thiếu bằng nến 1 phút
+BOOT_PER_BUILD = 60          # mỗi lượt bù tối đa 60 mã – gọi nhiều hơn sẽ bị SSI trả 429 và treo vòng ghi
 BOOT_WORKERS = 3             # tải song song vừa phải – 6 luồng bị SSI trả 429 (quá tần suất)
 PROBE_SYMBOLS = ("VCB", "FPT", "HPG", "SSI", "MWG")
 INDEX_MAP = {"VNINDEX": "VNINDEX", "VN30": "VN30", "HNXINDEX": "HNXINDEX", "HNXUPCOMINDEX": "UPCOMINDEX",
@@ -99,8 +99,18 @@ def _bootstrap(symbols: list, today: date) -> None:
     if not todo:
         return
     from concurrent.futures import ThreadPoolExecutor
+    # Giới hạn thời gian: SSI trả 429 kèm chờ 2-4-8 giây, gọi cho hàng trăm mã sẽ treo vòng ghi hàng chục phút
+    # (lỗi 04/12/2026: kẹt 24 phút từ 09:00). Hết hạn mức thì để lượt dựng sau bù tiếp.
+    deadline = time.time() + float(get("stream.bootstrap_budget_sec", 20))
+    got: Dict[str, pd.DataFrame] = {}
     with ThreadPoolExecutor(max_workers=BOOT_WORKERS) as ex:     # máy khách SSI tự giữ nhịp 0,06 giây/yêu cầu
-        got = dict(zip(todo, ex.map(lambda s: _bars(s, today), todo)))
+        for i in range(0, len(todo), BOOT_WORKERS):
+            if time.time() > deadline:
+                log.info("Bù nến 1 phút: hết hạn mức %.0f giây, còn %d mã để lượt sau", time.time() - (deadline - 20),
+                         len(todo) - i)
+                break
+            chunk = todo[i:i + BOOT_WORKERS]
+            got.update(zip(chunk, ex.map(lambda s: _bars(s, today), chunk)))
     for s, df in got.items():
         if df.empty:
             _BOOT[s] = {"_t": now}      # chưa khớp lệnh nào → thử lại sau 10 phút
@@ -121,7 +131,11 @@ def stock_rows(state: Dict, today: date) -> pd.DataFrame:
     else:
         master = _master(today)
     if src_label == "SSI":
-        _bootstrap([s for s in syms if s not in trades], today)   # NEO đã trả cả sàn – không cần bù nến 1 phút SSI
+        # Chỉ bù nến REST khi bộ ghi BẬT GIỮA PHIÊN (bỏ lỡ phần đầu). Chạy từ đầu phiên thì mã chưa có tin trade
+        # nghĩa là mã đó chưa khớp lệnh – gọi REST cho hàng trăm mã lúc ATO chỉ nhận 429 và làm treo vòng ghi.
+        started = str((state.get("_meta") or {}).get("started") or "")
+        if started[11:16] > get("session.open", "09:00"):
+            _bootstrap([s for s in syms if s not in trades], today)   # NEO đã trả cả sàn – không cần bù nến 1 phút SSI
     prev = db.query_df("SELECT symbol, close, remain, room FROM fact_daily_stock WHERE trade_date = "
                        "(SELECT MAX(trade_date) FROM fact_daily_stock)").set_index("symbol")
     out = []

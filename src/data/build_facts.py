@@ -308,17 +308,22 @@ def build_daily_index(path: Optional[Path] = None) -> pd.DataFrame:
     stream_values = {}
     aliases = {"VNINDEX": "VNINDEX", "VN30": "VN30", "HNXINDEX": "HNXINDEX",
                "UPCOMINDEX": "UPCOMINDEX", "HNXUPCOMINDEX": "UPCOMINDEX"}
+    stream_band: dict = {}                       # mở/cao/thấp trong phiên từ chính luồng – SSI không có nến ngày UPCoM
     for r in stream.itertuples():
-        if pd.Timestamp(r.recv_ts).strftime("%H:%M") < "14:44":
-            continue
         code = aliases.get(str(r.symbol).upper())
         if not code:
             continue
         body = json.loads(r.payload)
         body = body.get("data") if isinstance(body.get("data"), dict) else body
         key = (pd.Timestamp(r.session_date).date(), code)
-        stream_values[key] = {"stream_value": _num(pd.Series([body.get("v")])).iat[0],
-                              "stream_change": _num(pd.Series([body.get("c")])).iat[0]}
+        v = _num(pd.Series([body.get("v")])).iat[0]
+        if pd.notna(v) and v > 0:
+            b = stream_band.setdefault(key, {"open": v, "high": v, "low": v})
+            b["high"], b["low"] = max(b["high"], v), min(b["low"], v)
+            b["last"] = v                        # bản tin cuối của phiên (luồng xếp theo recv_ts)
+        if pd.Timestamp(r.recv_ts).strftime("%H:%M") < "14:44":
+            continue
+        stream_values[key] = {"stream_value": v, "stream_change": _num(pd.Series([body.get("c")])).iat[0]}
     for i, row in df.iterrows():
         observed = stream_values.get((row["trade_date"], row["index_code"]))
         if observed:
@@ -334,6 +339,14 @@ def build_daily_index(path: Optional[Path] = None) -> pd.DataFrame:
             log.info("Lấy điểm chỉ số từ luồng WebSocket cho %d dòng (%s) – SSI REST trả sai",
                      int(use_stream.sum()), ", ".join(sorted(prefer)))
             df.loc[use_stream, "value"] = df.loc[use_stream, "stream_value"]
+        for i, row in df[df["index_code"].str.upper().isin(prefer)].iterrows():
+            band = stream_band.get((row["trade_date"], row["index_code"]))
+            if band and pd.isna(row.get("stream_value")):
+                df.loc[i, "value"] = band["last"]     # luồng đứt trước 14:44: vẫn lấy bản tin cuối, không dùng số REST sai
+            if band:                      # thẻ chỉ số có Thấp–Cao như các sàn khác, dựng từ diễn biến trong phiên
+                for col in ("open", "high", "low"):
+                    if pd.isna(row.get(col)):
+                        df.loc[i, col] = band[col]
     # Derive only across adjacent weekdays; if a weekday is missing, keep SSI's report rather than
     # presenting a multi-session gap as a one-session change.
     df = df.sort_values(["index_code", "trade_date"])

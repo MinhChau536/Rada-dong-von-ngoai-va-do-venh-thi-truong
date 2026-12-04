@@ -174,6 +174,32 @@ def stock_rows(state: Dict, today: date) -> pd.DataFrame:
     return df
 
 
+def _stream_band(code: str, today: date) -> Dict:
+    """Mở/cao/thấp trong phiên lấy từ bản tin chỉ số đã lưu (raw_stream) – SSI không có nến ngày cho UPCoM nên
+    nếu không dựng ở đây thì thẻ UPCoM thiếu dòng Thấp–Cao và ngắn hơn ba thẻ còn lại."""
+    import json
+
+    syms = [code] + (["HNXUPCOMINDEX"] if code == "UPCOMINDEX" else [])
+    try:
+        df = db.query_df("SELECT payload FROM raw_stream WHERE session_date = ? AND channel = 'indexsummary' "
+                         "AND symbol IN (" + ",".join("?" * len(syms)) + ") ORDER BY recv_ts", [today, *syms])
+    except Exception:  # noqa: BLE001 – thiếu bảng/kho bận: thẻ chỉ bớt một dòng, không làm hỏng lượt dựng
+        return {}
+    if df.empty or "payload" not in df.columns:
+        return {}
+    vals = []
+    for raw in df["payload"]:
+        try:
+            body = json.loads(raw)
+            body = body.get("data") if isinstance(body.get("data"), dict) else body
+            v = float(body.get("v"))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if v > 0:
+            vals.append(v)
+    return {"open": vals[0], "high": max(vals), "low": min(vals)} if vals else {}
+
+
 def index_rows(state: Dict, today: date) -> pd.DataFrame:
     out = []
     src_label = (state.get("_meta") or {}).get("source", "SSI")
@@ -199,6 +225,8 @@ def index_rows(state: Dict, today: date) -> pd.DataFrame:
                "open": float(bars["open"].iloc[0]) if not bars.empty else np.nan,
                "high": float(bars["high"].max()) if not bars.empty else np.nan,
                "low": float(bars["low"].min()) if not bars.empty else np.nan}
+        if bars.empty and std.upper() in {str(x).upper() for x in (get("index.stream_authoritative") or [])}:
+            row.update(_stream_band(std, today))        # UPCoM: dựng Thấp–Cao từ luồng để thẻ đủ như các chỉ số khác
         out.append(row)
     df = pd.DataFrame(out)
     if not df.empty:

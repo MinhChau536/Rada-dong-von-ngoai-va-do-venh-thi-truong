@@ -156,6 +156,7 @@ stream:
 # ── Lịch phiên & tác vụ (giờ Việt Nam) ───────────────────────────────────────
 session:
   open: "09:00"
+  open_match: "09:15"         # khớp lệnh mở cửa (ATO): trước giờ này chưa mã nào có giá, không gọi REST bù
   close: "15:00"
   recorder_start: "08:55"
   recorder_end: "15:05"

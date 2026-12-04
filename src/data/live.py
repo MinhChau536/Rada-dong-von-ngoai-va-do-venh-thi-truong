@@ -131,10 +131,10 @@ def stock_rows(state: Dict, today: date) -> pd.DataFrame:
     else:
         master = _master(today)
     if src_label == "SSI":
-        # Chỉ bù nến REST khi bộ ghi BẬT GIỮA PHIÊN (bỏ lỡ phần đầu). Chạy từ đầu phiên thì mã chưa có tin trade
-        # nghĩa là mã đó chưa khớp lệnh – gọi REST cho hàng trăm mã lúc ATO chỉ nhận 429 và làm treo vòng ghi.
-        started = str((state.get("_meta") or {}).get("started") or "")
-        if started[11:16] > get("session.open", "09:00"):
+        # Chỉ bù nến REST TỪ SAU khớp lệnh mở cửa (ATO ~09:15). Trước đó chưa mã nào khớp nên gọi REST cho hàng
+        # trăm mã chỉ nhận 429 kèm chờ 2-4-8 giây, làm treo vòng ghi (lỗi 04/12/2026: kẹt 24 phút từ 09:00).
+        # Từ 09:15 thì mã thiếu là mã luồng chưa gửi tới (bộ ghi bật muộn, hoặc luồng đứt quãng) – REST bù đúng chỗ.
+        if now_vn().strftime("%H:%M") >= get("session.open_match", "09:15"):
             _bootstrap([s for s in syms if s not in trades], today)   # NEO đã trả cả sàn – không cần bù nến 1 phút SSI
     prev = db.query_df("SELECT symbol, close, remain, room FROM fact_daily_stock WHERE trade_date = "
                        "(SELECT MAX(trade_date) FROM fact_daily_stock)").set_index("symbol")

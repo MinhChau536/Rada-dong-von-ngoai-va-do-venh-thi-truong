@@ -107,3 +107,25 @@ def test_thin_stream_keeps_one_message_per_minute(tmp_path):
     updater.db = db
     assert removed == 50                              # 60 tin chỉ số → giữ 10 (mỗi phút 1)
     assert dict(left) == {"indexsummary": 10, "trade": 5}     # mỗi mã một tin/phút → 5 mã giữ đủ 5
+
+
+def test_rest_bootstrap_only_after_opening_match(monkeypatch):
+    """Trước khớp lệnh mở cửa (09:15) chưa mã nào có giá: gọi REST cho hàng trăm mã chỉ nhận 429 và treo vòng ghi
+    (lỗi 04/12/2026, kẹt 24 phút từ 09:00). Từ 09:15 trở đi mới bù các mã luồng chưa gửi tới."""
+    import pandas as pd
+
+    called = []
+    monkeypatch.setattr(live, "hose_symbols", lambda: ["FPT", "VCB"])
+    monkeypatch.setattr(live, "_master", lambda d: {})
+    monkeypatch.setattr(live, "_bootstrap", lambda syms, today: called.append(list(syms)))
+    monkeypatch.setattr(live.db, "query_df", lambda *a, **k: pd.DataFrame(columns=["symbol", "close", "remain", "room"]))
+    state = {"_meta": {"source": "SSI", "started": "2026-12-04T08:50:00"},
+             "trade": {"FPT": {"price": 1, "trading_time": "2026/12/04 09:20:00"}}}
+
+    _at(monkeypatch, "09:05")                       # đang ATO – không gọi REST
+    live.stock_rows(state, pd.Timestamp("2026-12-04").date())
+    assert called == []
+
+    _at(monkeypatch, "09:20")                       # đã khớp mở cửa – bù đúng mã luồng chưa gửi
+    live.stock_rows(state, pd.Timestamp("2026-12-04").date())
+    assert called == [["VCB"]]

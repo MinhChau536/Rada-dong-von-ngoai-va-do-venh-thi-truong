@@ -145,3 +145,39 @@ def test_rest_bootstrap_only_after_opening_match(monkeypatch):
     _at(monkeypatch, "09:20")                       # đã khớp mở cửa – bù đúng mã luồng chưa gửi
     live.stock_rows(state, pd.Timestamp("2026-12-04").date())
     assert called == [["VCB"]]
+
+
+def test_recorder_is_restarted_when_it_exits_mid_session(monkeypatch):
+    """Lỗi 04/12/2026: luồng rớt lúc 13:43, bộ ghi tự thoát nhưng không ai bật lại → mất chuỗi tới 15:00."""
+    import time as _t
+
+    from src.data import recorder_ssi, scheduler
+    calls, windows = [], [True, True, False]              # lần ba đã hết giờ ghi → dừng hẳn
+    monkeypatch.setattr(scheduler, "RECORDER_RETRY", 0)
+    monkeypatch.setattr(recorder_ssi, "run", lambda *a, **k: calls.append(1) or {"messages": 0})
+    monkeypatch.setattr(recorder_ssi, "in_recorder_window", lambda *a, **k: windows.pop(0))
+    scheduler.task_recorder()
+    for _ in range(200):                                  # luồng nền: chờ tới khi chạy xong
+        if len(windows) == 0:
+            break
+        _t.sleep(0.01)
+    assert len(calls) == 3                                # thoát giữa giờ ghi thì bật lại, hết giờ mới thôi
+
+
+def test_recorder_supervisor_yields_to_another_process(monkeypatch):
+    """Máy đã có bộ ghi khác giữ khóa → không chen vào, không bật lại vòng vo."""
+    import time as _t
+
+    from src.data import recorder_ssi, scheduler
+    calls = []
+    monkeypatch.setattr(scheduler, "RECORDER_RETRY", 0)
+    monkeypatch.setattr(recorder_ssi, "run",
+                        lambda *a, **k: calls.append(1) or {"skipped": True, "reason": "running"})
+    monkeypatch.setattr(recorder_ssi, "in_recorder_window", lambda *a, **k: True)
+    scheduler.task_recorder()
+    for _ in range(100):
+        if calls:
+            break
+        _t.sleep(0.01)
+    _t.sleep(0.2)
+    assert len(calls) == 1

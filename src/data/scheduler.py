@@ -30,6 +30,7 @@ from src.common.logging import get_logger
 from src.common.timeutil import in_session, now_vn
 
 log = get_logger(__name__)
+RECORDER_RETRY = 20          # giây chờ trước khi bật lại bộ ghi luồng đã tự thoát
 
 
 def _has_session_today() -> bool:
@@ -45,11 +46,30 @@ def task_update() -> Dict:
 
 
 def task_recorder() -> Dict:
-    """8:55 – ghi luồng WebSocket SSI V3 đến 15:05 (luồng nền để không chặn các tác vụ khác)."""
+    """8:55 – ghi luồng WebSocket SSI V3 đến 15:05 (luồng nền để không chặn các tác vụ khác).
+
+    Bộ ghi tự thoát khi luồng im lặng quá lâu (máy ngủ, mất mạng) để được bật lại bằng kết nối mới.
+    Tác vụ trong ngày chỉ chạy một lần nên phải tự canh ở đây; thiếu vòng này thì một lần rớt mạng là
+    phiên đứng tới hết ngày – đã gặp 04/12/2026: luồng tắt lúc 13:43, mất chuỗi trong phiên tới 15:00.
+    """
     import threading
     from src.data import recorder_ssi
-    t = threading.Thread(target=recorder_ssi.run, name="ssi-recorder", daemon=True)
-    t.start()
+
+    def supervise() -> None:
+        while True:
+            try:
+                out = recorder_ssi.run()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Bộ ghi luồng lỗi: %s", exc)
+                out = {}
+            if not recorder_ssi.in_recorder_window():
+                return                                   # hết giờ ghi: dừng hẳn, không bật lại
+            if out.get("reason") == "running":
+                return                                   # tiến trình khác đang giữ khóa – không chen vào
+            log.warning("Bộ ghi luồng đã dừng giữa giờ ghi – bật lại sau %d giây", RECORDER_RETRY)
+            time.sleep(RECORDER_RETRY)
+
+    threading.Thread(target=supervise, name="ssi-recorder", daemon=True).start()
     return {"started": True}
 
 

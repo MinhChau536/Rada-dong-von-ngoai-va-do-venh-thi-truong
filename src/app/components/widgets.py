@@ -361,11 +361,22 @@ def w_depth(D: Dict) -> None:
 
 
 # ── 11. Độ rộng trong phiên + nhiều phiên ────────────────────────────────────
+def _intraday_hour_ticks(ts) -> List:
+    """Mốc giờ cho trục trong phiên. Bỏ 11:00 và 12:00: sau khi cắt giờ nghỉ 11:30–13:00 thì 11:00 nằm
+    đè lên 13:00; mốc đầu lấy từ 10:00 để nhãn giờ không đè lên nhãn 0% của trục dọc."""
+    ts = pd.to_datetime(pd.Series(ts)).dropna()
+    if ts.empty:
+        return []
+    first = (ts.iloc[0] + pd.Timedelta(minutes=1)).ceil("h")      # lùi khỏi mép trái, tránh đè nhãn 0%
+    marks = pd.date_range(first, ts.iloc[-1], freq="h")
+    return [m for m in marks if not 11 <= m.hour < 13]
+
+
 def _stack_breadth(x, up, unch, down, h: int, dates: bool) -> go.Figure:
     p = pal()
     tot = (up + unch + down).replace(0, np.nan)
     fig = go.Figure()
-    for y, name, c in ((down, "Giảm giá", p["down"]), (unch, "Đứng giá", "#FACC15"), (up, "Tăng giá", p["up"])):
+    for y, name, c in ((down, "Giảm", p["down"]), (unch, "Đứng", "#FACC15"), (up, "Tăng", p["up"])):
         fig.add_scatter(x=x, y=y / tot * 100, name=name, stackgroup="one", mode="lines", line=dict(width=0.5, color=c),
                         fillcolor=c, hovertemplate="%{y:.0f}%<extra>" + name + "</extra>")
     _fig(fig, h, dates=dates, showlegend=True, legend=dict(orientation="h", y=-0.2, x=0))
@@ -384,6 +395,9 @@ def w_breadth2(D: Dict) -> None:
             fig = _stack_breadth(it["ts"], it["n_up"].astype(float), it["n_unch"].astype(float),
                                  it["n_down"].astype(float), 262, False)
             fig.update_xaxes(tickformat="%H:%M", hoverformat="%H:%M", rangebreaks=[dict(bounds=[11.5, 13], pattern="hour")])
+            marks = _intraday_hour_ticks(it["ts"])
+            if len(marks) >= 2:
+                fig.update_xaxes(tickmode="array", tickvals=marks)
             plot(fig, "tc_br_in")
             last = it.iloc[-1]
             md(f'<div class="tc-note">Lúc {last["ts"]:%H:%M}: {int(last["n_up"])} tăng · {int(last["n_unch"])} đứng · '

@@ -54,9 +54,16 @@ def render_index_cards(data: Dict) -> None:
         h = data["index"][code]
         h = h[h["trade_date"] <= d]
         with col:
+            head = (f'<div class="ffr-ihead"><span class="ffr-lbl">{name}</span>'
+                    f'<span class="ffr-lbl">{d:%d/%m/%Y}</span></div>')
             if h.empty or h["trade_date"].iloc[-1] != d:
-                md(f'<div class="ffr-card"><div class="ffr-lbl">{name}</div><div class="ffr-val" style="color:{p["muted"]}">—</div>'
-                   f'<div class="ffr-meta">Không có dữ liệu phiên {d:%d/%m/%Y}</div></div>')
+                # giữ nguyên bộ khung 5 dòng để bốn thẻ luôn bằng nhau, dù phiên này thiếu số
+                md(f'<div class="ffr-card ffr-icard">{head}<div class="ffr-val" style="color:{p["muted"]}">—</div>'
+                   f'<div class="ffr-chg" style="color:{p["muted"]}">—</div>'
+                   f'<div class="ffr-spark"></div>'
+                   f'<div class="ffr-meta"><span>Thấp–Cao: —</span></div>'
+                   f'<div class="ffr-meta"><span>KL/GT: —</span></div>'
+                   f'<div class="ffr-meta"><span>Không có dữ liệu phiên</span></div></div>')
                 continue
             last = h.iloc[-1]
             chg, rc = last["change"], last["ratio_change"]
@@ -64,21 +71,22 @@ def render_index_cards(data: Dict) -> None:
             r = period_returns(h.set_index("trade_date")["value"])
             total_vol, total_tv = last.get("total_vol"), last.get("total_tv")
             if pd.notna(total_vol) and pd.notna(total_tv):
-                activity = (f'Tổng KL/GT: {fmt.num(total_vol / 1e6, 1)} tr · '
-                            f'{fmt.num(total_tv / 1e9, 1)} tỷ')
+                activity = (f'KL/GT: {fmt.num(total_vol / 1e6, 1)} tr · '
+                            f'{fmt.num(total_tv / 1e9, 0)} tỷ')
             else:
                 activity = f'KL khớp: {fmt.num(last["vol"] / 1e6, 1)} tr'
             # Chênh lệch giữa các nguồn SSI vẫn được ghi vào data_quality_log và hiện ở trang Kiểm chứng &
             # dữ liệu – thẻ chỉ số giữ gọn, chỉ hiện số liệu.
             lo, hi = last.get("low"), last.get("high")
-            band = (f'<div class="ffr-meta"><span>Thấp–Cao: {fmt.num(lo, 1)} – {fmt.num(hi, 1)}</span></div>'
-                    if pd.notna(lo) and pd.notna(hi) else "")
-            md(f'<div class="ffr-card"><div style="display:flex;justify-content:space-between"><div class="ffr-lbl">{name}</div>'
-               f'<div class="ffr-lbl" style="letter-spacing:0">{d:%d/%m/%Y}</div></div>'
+            # Luôn giữ dòng Thấp–Cao: SSI không có nến ngày cho UPCoM ở các phiên cũ, thiếu thì ghi "—"
+            # chứ không bỏ dòng, để bốn thẻ cùng số dòng và cùng chiều cao.
+            band = (f'{fmt.num(lo, 1)} – {fmt.num(hi, 1)}' if pd.notna(lo) and pd.notna(hi) else '—')
+            md(f'<div class="ffr-card ffr-icard">{head}'
                f'<div class="ffr-val">{fmt.num(last["value"])}</div>'
                f'<div class="ffr-chg" style="color:{clr}">{fmt.arrow(chg)} {fmt.num(chg, 2, True)} ({fmt.pct(rc)})</div>'
-               f'<div style="margin-top:4px">{spark(h["value"].tail(int(get("windows.sparkline_index", 40))), clr)}</div>'
-               f'{band}<div class="ffr-meta">{activity}</div>'
+               f'<div class="ffr-spark">{spark(h["value"].tail(int(get("windows.sparkline_index", 40))), clr)}</div>'
+               f'<div class="ffr-meta"><span>Thấp–Cao: {band}</span></div>'
+               f'<div class="ffr-meta"><span>{activity}</span></div>'
                f'<div class="ffr-meta"><span>1Th {colored(r["1Th"], fmt.pct(r["1Th"], 1))} · YTD '
                f'{colored(r["YTD"], fmt.pct(r["YTD"], 1))}</span></div></div>')
 

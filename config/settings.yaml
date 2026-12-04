@@ -157,6 +157,8 @@ stream:
 session:
   open: "09:00"
   open_match: "09:15"         # khớp lệnh mở cửa (ATO): trước giờ này chưa mã nào có giá, không gọi REST bù
+  break_start: "11:30"       # nghỉ trưa: không có lệnh khớp, không tính vào tuổi tin cuối
+  break_end: "13:00"
   close: "15:00"
   recorder_start: "08:55"
   recorder_end: "15:05"

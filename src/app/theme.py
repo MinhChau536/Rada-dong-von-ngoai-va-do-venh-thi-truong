@@ -169,6 +169,13 @@ section[data-testid="stSidebar"] [data-testid="stExpander"] summary p {{ color:#
 .ffr-card {{ background:{p['card']}; border:1px solid {p['border']}; border-radius:12px; padding:14px 16px;
   box-shadow:0 1px 2px rgba(15,23,42,.04); height:100%; }}
 .ffr-lbl {{ font-size:11px; font-weight:700; letter-spacing:.7px; text-transform:uppercase; color:{p['muted']}; }}
+/* đầu thẻ chỉ số: tên và ngày nằm một hàng, không xuống dòng → bốn thẻ cùng chiều cao */
+.ffr-ihead {{ display:flex; justify-content:space-between; align-items:baseline; gap:8px; white-space:nowrap; }}
+.ffr-ihead .ffr-lbl {{ font-size:11px !important; letter-spacing:.3px !important; overflow:hidden; text-overflow:ellipsis; }}
+.ffr-spark {{ margin-top:4px; height:42px; display:flex; align-items:flex-end; }}
+.ffr-icard .ffr-meta {{ white-space:nowrap; overflow:hidden; }}   /* ba dòng số liệu không xuống hàng → bốn thẻ bằng nhau */
+.ffr-icard .ffr-meta span {{ overflow:hidden; text-overflow:ellipsis; }}
+.ffr-spark svg, .ffr-spark img {{ width:100%; }}
 .ffr-val {{ font-size:24px; font-weight:800; color:{p['text']}; line-height:1.15; margin-top:4px; font-variant-numeric:tabular-nums; }}
 .ffr-chg {{ font-size:13.5px; font-weight:700; font-variant-numeric:tabular-nums; }}
 .ffr-meta {{ display:flex; justify-content:space-between; font-size:11.5px; color:{p['muted']}; margin-top:5px;

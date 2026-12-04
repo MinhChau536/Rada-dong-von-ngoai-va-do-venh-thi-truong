@@ -236,12 +236,23 @@ def index_rows(state: Dict, today: date) -> pd.DataFrame:
     return df
 
 
-def _ref_now() -> pd.Timestamp:
-    """Mốc so tuổi của tin cuối: trong phiên là bây giờ, sau 15:00 là giờ đóng cửa (tin ATC vốn dĩ cũ hơn)."""
+def _at(day: pd.Timestamp, key: str, dflt: str) -> pd.Timestamp:
+    """Mốc giờ trong ngày lấy từ cấu hình phiên, ví dụ session.break_start → 11:30 hôm nay."""
+    hh, mm = (get(key, dflt) + ":00").split(":")[:2]
+    return day.normalize() + pd.Timedelta(hours=int(hh), minutes=int(mm))
+
+
+def _age_sec(ts: pd.Timestamp) -> float:
+    """Tuổi tin cuối tính theo THỜI GIAN GIAO DỊCH: trừ giờ nghỉ trưa và phần sau 15:00.
+
+    Nghỉ trưa 11:30–13:00 sàn không có lệnh khớp nào; nếu đếm cả quãng này thì đúng 10 phút sau
+    khi nghỉ, phiên trực tiếp bị coi là hỏng và web lùi về phiên hôm trước (lỗi đã gặp 04/12).
+    """
     n = pd.Timestamp(now_vn().replace(tzinfo=None))
-    hh, mm = (get("session.close", "15:00") + ":00").split(":")[:2]
-    close = n.normalize() + pd.Timedelta(hours=int(hh), minutes=int(mm))
-    return min(n, close)
+    ref = min(n, _at(n, "session.close", "15:00"))
+    b0, b1 = _at(n, "session.break_start", "11:30"), _at(n, "session.break_end", "13:00")
+    rest = max(pd.Timedelta(0), min(ref, b1) - max(ts, b0))   # phần giờ nghỉ nằm giữa tin cuối và bây giờ
+    return max(((ref - ts) - rest).total_seconds(), 0.0)
 
 
 def tick_age(state: Dict) -> Optional[float]:
@@ -253,7 +264,7 @@ def tick_age(state: Dict) -> Optional[float]:
         ts = pd.Timestamp(last[:19].replace("/", "-"))
     except ValueError:
         return None
-    return float((_ref_now() - ts).total_seconds())
+    return _age_sec(ts)
 
 
 def stale(state: Dict) -> Optional[float]:
@@ -426,7 +437,7 @@ def meta(path: Path = LIVE_DB) -> Optional[Dict]:
     tick = str(r.get("last_tick") or "")                 # tin cuối quá cũ → không còn là số liệu trực tiếp
     if len(tick) >= 19:
         try:
-            age = (_ref_now() - pd.Timestamp(tick[:19].replace("/", "-"))).total_seconds()
+            age = _age_sec(pd.Timestamp(tick[:19].replace("/", "-")))
         except ValueError:
             age = 0.0
         if age > float(get("stream.max_live_age_sec", 600)):

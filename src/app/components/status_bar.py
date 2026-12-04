@@ -89,7 +89,8 @@ def render(session_date=None, show_session: bool = True) -> None:
        f'<span class="ffr-pill">Nguồn: {active_source()}</span>{dots}'
        f'{comp_pill}</div>')
     if in_session() and li is not None:
-        age = (now_vn().replace(tzinfo=None) - pd.Timestamp(li["built_at"])).total_seconds() / 60
+        from src.data.live import _age_sec
+        age = _age_sec(pd.Timestamp(li["built_at"])) / 60      # theo giờ giao dịch: nghỉ trưa không tính là "dừng"
         if age > float(get("alerts.stale_minutes", 5)):
             st.warning(f"⚠️ Phiên tạm tính dựng cách đây {age:.0f} phút – bộ ghi WebSocket có thể đã dừng.")
         elif not is_live:

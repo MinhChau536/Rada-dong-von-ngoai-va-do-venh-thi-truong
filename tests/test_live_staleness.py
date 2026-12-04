@@ -23,6 +23,18 @@ def test_tick_age_measured_against_close_after_session(monkeypatch):
     assert live.tick_age(_state("2026/12/03 10:25:00")) == pytest.approx(300, abs=1)
 
 
+def test_lunch_break_does_not_age_the_session(monkeypatch):
+    """Lỗi 04/12/2026: nghỉ trưa 11:30-13:00 không có lệnh khớp, sau 11:40 web lùi về phiên hôm trước."""
+    st = _state("2026/12/03 11:30:00")
+    for hhmm in ("11:35", "12:14", "12:59"):                         # suốt giờ nghỉ: đồng hồ dừng ở 11:30
+        _at(monkeypatch, hhmm)
+        assert live.tick_age(st) == pytest.approx(0, abs=1) and live.stale(st) is None
+    _at(monkeypatch, "13:02")                                        # mở lại phiên chiều: chỉ tính 2 phút
+    assert live.tick_age(st) == pytest.approx(120, abs=1) and live.stale(st) is None
+    _at(monkeypatch, "13:40")                                        # vào phiên chiều mà vẫn im → đúng là hỏng
+    assert live.stale(st) == pytest.approx(2400, abs=60)
+
+
 def test_stale_stream_blocks_build(monkeypatch):
     """Lỗi 03/12/2026: máy ngủ 92 phút, bộ ghi vẫn dựng và đẩy phiên từ lệnh khớp lúc 14:04."""
     _at(monkeypatch, "15:35")
@@ -61,6 +73,10 @@ def test_prune_intraday_keeps_recent_sessions(monkeypatch, tmp_path):
     monkeypatch.setattr(updater.db, "execute", lambda s, *a, **k: sql.append(s))
     monkeypatch.setattr(live, "LIVE_DB", tmp_path / "live.duckdb")
     monkeypatch.setattr(live, "TMP_DB", tmp_path / "live_tmp.duckdb")
+    from tools import snapshot as snap                      # đổi hướng cả ảnh chụp trong phiên sang thư mục tạm:
+    monkeypatch.setattr(snap, "LIVE_SNAP", tmp_path / "live_snapshot")   # chưa đổi thì bài kiểm thử xóa mất
+    monkeypatch.setattr(snap, "LIVE_STAMP", tmp_path / ".live_stamp")    # data/live_snapshot thật (gặp 04/12)
+    (tmp_path / "live_snapshot").mkdir()
     (tmp_path / "live.duckdb").write_bytes(b"x")
     out = updater.prune_intraday(keep_sessions=3)
     drop = [q for q in sql if "DELETE" in q and "rn > 1" not in q]            # lệnh xóa hẳn phiên cũ

@@ -193,9 +193,11 @@ portfolio:
 # Chỉ commit thư mục data/snapshot_delta (tools/publish_data.py). Đặt false nếu không muốn máy tự push.
 # ── Chỉ số ───────────────────────────────────────────────────────────────────
 index:
-  # SSI REST trả SAI điểm UPCoM (nhiều phiên là giá đóng cửa phiên trước, indexChange = 0) và không có nến ngày cho mã
-  # này; bản tin WebSocket cuối phiên mới khớp bảng giá iBoard → các mã dưới đây lấy điểm từ luồng khi có.
-  stream_authoritative: ["UPCOMINDEX"]
+  # indexSummary của SSI trả SAI điểm UPCoM (nhiều phiên là giá đóng cửa phiên trước, indexChange = 0). Nến ngày
+  # thì có, nhưng dưới tên HNXUPCOMINDEX (xem backfill.OHLC_TICKER) và khớp đúng giá đóng cửa, nên UPCoM lấy điểm
+  # từ nến. Lấy từ luồng WebSocket là phương án cũ: phiên nào luồng đứt sớm thì điểm đóng cửa bị kẹt ở lúc đứt
+  # (01/12 lệch 0,04 · 03/12 lệch 0,16 · 04/12 lệch 0,84) nên để trống danh sách này.
+  stream_authoritative: []
 
 # ── Giữ dữ liệu (dọn sau khi phiên đã có số chính thức) ──────────────────────
 retention:

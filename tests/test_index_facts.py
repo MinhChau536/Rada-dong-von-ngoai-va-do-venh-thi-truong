@@ -44,9 +44,9 @@ def test_daily_index_keeps_reported_and_total_activity(tmp_path):
     facts = build_daily_index(path=path).set_index("trade_date")
     day = facts.loc[pd.Timestamp("2026-12-01").date()]
     assert day["reported_change"] == pytest.approx(0.78)
-    # UPCoM: điểm lấy từ bản tin WebSocket cuối phiên (SSI REST trả sai), change suy từ chuỗi điểm đã sửa
-    assert day["value"] == pytest.approx(119.57)
-    assert day["change"] == pytest.approx(-0.14)
+    # Điểm giữ nguyên số SSI báo; bản tin WebSocket chỉ lưu để đối chiếu, không ghi đè (luồng có thể đứt sớm)
+    assert day["value"] == pytest.approx(119.61)
+    assert day["change"] == pytest.approx(-0.10)
     assert day["vol"] == pytest.approx(2000)
     assert day["total_vol"] == pytest.approx(2500)
     assert day["total_tv"] == pytest.approx(10_000_000)
@@ -116,31 +116,34 @@ def test_index_change_quality_skips_missing_weekday_and_flags_source_conflict():
     assert conflict[0]["value"] == pytest.approx(0.88)
 
 
-def test_upcom_value_comes_from_stream_but_other_indices_keep_rest(tmp_path):
-    """SSI REST trả sai điểm UPCoM (có phiên là giá đóng cửa phiên trước, indexChange = 0) – chỉ mã khai báo ở
-    index.stream_authoritative mới lấy điểm từ luồng; VN-Index vẫn giữ nguyên số REST."""
+def test_upcom_band_comes_from_daily_candle_not_from_stream(tmp_path):
+    """UPCoM: mở/cao/thấp và điểm đóng cửa lấy từ nến ngày (SSI chỉ có nến dưới tên HNXUPCOMINDEX).
+
+    Cách cũ ưu tiên bản tin WebSocket cuối phiên; phiên nào luồng đứt sớm thì điểm bị kẹt ở lúc đứt
+    (04/12/2026 lệch 0,84 điểm vì luồng rớt lúc 13:43). Nến ngày khớp tuyệt đối giá đóng cửa ở VN-Index,
+    VN30 và HNX-Index nên dùng nến, không dùng luồng.
+    """
     path = tmp_path / "idx2.duckdb"
     db.init_schema(path)
     raw = pd.DataFrame([
         {"trade_date": "2026-12-03", "index_code": "UPCOMINDEX", "source": "SSI",
-         "payload": json.dumps({"indexValue": "119.75", "indexChange": "0"})},
+         "payload": json.dumps({"indexValue": "119.75", "indexChange": "0",
+                                "open": "119.39", "high": "120.70", "low": "119.11", "close": "119.75"})},
         {"trade_date": "2026-12-03", "index_code": "VNINDEX", "source": "SSI",
          "payload": json.dumps({"indexValue": "1649.74", "indexChange": "-20"})},
     ])
     raw["loaded_at"] = pd.Timestamp("2026-12-03")
     db.upsert("raw_daily_index", raw, path=path)
-    stream = pd.DataFrame([
+    stream = pd.DataFrame([                       # luồng đứt sớm, trị số 120.34 KHÔNG được phép ghi đè nến
         {"recv_ts": pd.Timestamp("2026-12-03 14:50"), "session_date": pd.Timestamp("2026-12-03").date(),
          "channel": "indexsummary", "symbol": "HNXUPCOMINDEX", "source": "SSI",
          "payload": json.dumps({"data": {"v": "120.34", "c": "0.59"}})},
-        {"recv_ts": pd.Timestamp("2026-12-03 14:50"), "session_date": pd.Timestamp("2026-12-03").date(),
-         "channel": "indexsummary", "symbol": "VNINDEX", "source": "SSI",
-         "payload": json.dumps({"data": {"v": "1649.00", "c": "-20.74"}})},
     ])
     with db.connect(path=path) as con:
         con.register("_s2", stream)
         con.execute("INSERT INTO raw_stream BY NAME SELECT * FROM _s2")
     facts = build_daily_index(path=path).set_index("index_code")
-    assert facts.loc["UPCOMINDEX", "value"] == pytest.approx(120.34)      # khớp bảng giá iBoard
-    assert facts.loc["UPCOMINDEX", "reported_change"] == pytest.approx(0)  # số REST sai vẫn giữ để đối chiếu
-    assert facts.loc["VNINDEX", "value"] == pytest.approx(1649.74)        # REST của VN-Index đúng → giữ nguyên
+    assert facts.loc["UPCOMINDEX", "value"] == pytest.approx(119.75)        # nến, không phải luồng
+    assert facts.loc["UPCOMINDEX", "high"] == pytest.approx(120.70)         # thẻ chỉ số có đủ Thấp–Cao
+    assert facts.loc["UPCOMINDEX", "low"] == pytest.approx(119.11)
+    assert facts.loc["VNINDEX", "value"] == pytest.approx(1649.74)

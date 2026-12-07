@@ -31,6 +31,11 @@ from src.ssi_api.ssi_client import SSIClient, enrich_index, enrich_stock
 
 log = get_logger(__name__)
 SRC = "SSI"
+# SSI chỉ có nến cho chỉ số UPCoM dưới tên HNXUPCOMINDEX; hỏi "UPCOMINDEX" trả rỗng nên trước đây UPCoM
+# không có mở/cao/thấp phiên nào. Giá đóng cửa trong nến khớp tuyệt đối với indexValue ở VN-Index, VN30,
+# HNX-Index (10/10 phiên, lệch 0,0000) nên dùng được làm điểm đóng cửa cho UPCoM – thứ mà indexSummary trả sai.
+OHLC_TICKER = {"UPCOMINDEX": "HNXUPCOMINDEX"}
+CLOSE_FROM_OHLC = {"UPCOMINDEX"}
 JOB = "backfill_daily_stock"
 JOB_INDEX = "backfill_daily_index"
 WORKERS = 6
@@ -207,7 +212,7 @@ def indexes(c: SSIClient, start: date, end: date, use_checkpoint: bool = True) -
     got: Dict[str, Optional[date]] = {}                   # phiên muộn nhất có số liệu theo từng chỉ số
     for code in get("history.index_codes", ["VNINDEX", "VN30", "HNXINDEX", "UPCOMINDEX"]):
         bars = {}
-        for b in c.ohlc(code, "1d", start, end):                     # nến ngày → biết luôn các phiên giao dịch
+        for b in c.ohlc(OHLC_TICKER.get(code, code), "1d", start, end):   # nến ngày → biết luôn các phiên giao dịch
             d = _d(b.get("tradingDate"))
             if d:
                 bars[d] = b
@@ -222,8 +227,11 @@ def indexes(c: SSIClient, start: date, end: date, use_checkpoint: bool = True) -
                 rd = _d(r.get("tradingDate")) or d
                 if rd != d:                                         # máy chủ trả phiên gần nhất khi ngày nghỉ
                     continue
+                body = enrich_index({**r, "index": code}, bars.get(d))
+                if code in CLOSE_FROM_OHLC and (bars.get(d) or {}).get("close") is not None:
+                    body["indexValue"] = bars[d]["close"]       # indexValue của UPCoM không dùng được (xem ghi chú)
                 recs.append({"trade_date": d, "index_code": code, "source": SRC, "loaded_at": _now(),
-                             "payload": json.dumps(enrich_index({**r, "index": code}, bars.get(d)), ensure_ascii=False)})
+                             "payload": json.dumps(body, ensure_ascii=False)})
         if recs:
             db.upsert("raw_daily_index", pd.DataFrame(recs))
             n += len(recs)

@@ -40,6 +40,8 @@ BOOT_WORKERS = 3             # tải song song vừa phải – 6 luồng bị S
 PROBE_SYMBOLS = ("VCB", "FPT", "HPG", "SSI", "MWG")
 INDEX_MAP = {"VNINDEX": "VNINDEX", "VN30": "VN30", "HNXINDEX": "HNXINDEX", "HNXUPCOMINDEX": "UPCOMINDEX",
              "UPCOMINDEX": "UPCOMINDEX"}
+# Tên mã khi hỏi nến SSI: UPCoM chỉ có nến dưới "HNXUPCOMINDEX", hỏi "UPCOMINDEX" trả rỗng.
+REST_TICKER = {"UPCOMINDEX": "HNXUPCOMINDEX"}
 
 _MASTER: Dict = {}
 _BOOT: Dict[str, Dict] = {}
@@ -200,6 +202,33 @@ def _stream_band(code: str, today: date) -> Dict:
     return {"open": vals[0], "high": max(vals), "low": min(vals)} if vals else {}
 
 
+def _rest_index_row(std: str, today: date) -> Optional[Dict]:
+    """Dòng chỉ số dựng từ nến 1 phút REST, cho chỉ số vắng mặt trên kênh indexsummary.
+
+    07/12/2026: SSI trả "Subscribed to 4 topic(s)" nhưng chỉ phát VNINDEX và HNXINDEX; VN30 và UPCoM im
+    suốt phiên. Thiếu nguồn thay thế thì thẻ chỉ số bỏ trống, nên lấy nến REST – cùng số liệu SSI, chỉ khác
+    đường truyền. Số mã tăng/giảm không có trong nến; các thẻ không hiển thị mục đó nên để trống.
+    """
+    bars = _bars(REST_TICKER.get(std, std), today)
+    if bars.empty:
+        return None
+    prev = db.query_df("SELECT value FROM fact_daily_index WHERE index_code = ? AND trade_date < ? "
+                       "ORDER BY trade_date DESC LIMIT 1", [std, today])
+    base = float(prev["value"].iat[0]) if not prev.empty and pd.notna(prev["value"].iat[0]) else np.nan
+    val = float(bars["close"].iloc[-1])
+    chg = val - base if pd.notna(base) else np.nan
+    pct = chg / base * 100 if pd.notna(base) and base else np.nan
+    vol, tv = float(bars["volume"].sum()), float(bars["value"].sum())
+    log.info("Chỉ số %s không có trên luồng – dựng từ nến 1 phút REST (%d nến)", std, len(bars))
+    return {"trade_date": today, "index_code": std, "source": "SSI-REST", "value": val, "change": chg,
+            "ratio_change": pct, "reported_change": chg, "reported_ratio_change": pct,
+            "advances": np.nan, "declines": np.nan, "no_changes": np.nan, "ceilings": np.nan, "floors": np.nan,
+            "vol": vol, "tv": tv, "total_vol": vol, "total_tv": tv,
+            "stream_value": np.nan, "stream_change": np.nan,
+            "open": float(bars["open"].iloc[0]), "high": float(bars["high"].max()),
+            "low": float(bars["low"].min())}
+
+
 def index_rows(state: Dict, today: date) -> pd.DataFrame:
     out = []
     src_label = (state.get("_meta") or {}).get("source", "SSI")
@@ -208,7 +237,7 @@ def index_rows(state: Dict, today: date) -> pd.DataFrame:
         if not std:
             continue
         f = lambda k: pd.to_numeric(d.get(k), errors="coerce")  # noqa: E731
-        bars = _bars(std, today) if src_label != "NEO" else pd.DataFrame()   # NEO: không gọi SSI REST
+        bars = _bars(REST_TICKER.get(std, std), today) if src_label != "NEO" else pd.DataFrame()
         if src_label == "NEO":
             total_vol, total_tv = f("tq"), f("tv")
         else:
@@ -228,6 +257,13 @@ def index_rows(state: Dict, today: date) -> pd.DataFrame:
         if bars.empty and std.upper() in {str(x).upper() for x in (get("index.stream_authoritative") or [])}:
             row.update(_stream_band(std, today))        # UPCoM: dựng Thấp–Cao từ luồng để thẻ đủ như các chỉ số khác
         out.append(row)
+    if src_label != "NEO":                      # chỉ số SSI nhận đăng ký nhưng không phát → dựng từ nến REST
+        have = {r["index_code"] for r in out}
+        for std in dict.fromkeys(INDEX_MAP.values()):
+            if std not in have:
+                row = _rest_index_row(std, today)
+                if row:
+                    out.append(row)
     df = pd.DataFrame(out)
     if not df.empty:
         for c in ("advances", "declines", "no_changes", "ceilings", "floors"):

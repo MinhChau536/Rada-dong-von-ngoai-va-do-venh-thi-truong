@@ -147,6 +147,17 @@ Lần chạy đầu, kho `data/ffr.duckdb` tự dựng từ `data/snapshot/` (kh
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_IDS` | Token bot (@BotFather) và chat_id quản trị viên (@userinfobot) |
 | `NEO_USERNAME`, `NEO_PASSWORD` | Tài khoản VPBankS NEO API (không bắt buộc; hệ thống tự đăng nhập lấy token 8 giờ) |
 
+**Chạy hằng ngày** – bình thường không cần làm gì: hai tác vụ Windows (`python tools/schedule_windows.py`) tự bật
+bot lúc 08:30 và bộ ghi luồng lúc 08:50 các ngày T2–T6; bộ ghi đẩy số liệu trong phiên lên GitHub mỗi ~90 giây, sau
+15:05 tự tải số đóng cửa chính thức rồi đẩy tiếp. Điều kiện duy nhất là máy có bật trong ngày. Khi cần làm tay
+(máy tắt cả ngày, hoặc muốn có số ngay):
+
+```powershell
+cd "D:\ĐH- năm 3( kì 1)\PMTC 1\cuối kì _ rada vốn ngọai"
+.venv\Scripts\python.exe -m src.data.updater --status   # xem kho đang tới phiên nào
+.venv\Scripts\python.exe -m src.data.updater            # tải bù + tính lại + đẩy lên GitHub
+```
+
 **Lệnh thường dùng**
 
 | Việc | Lệnh |
@@ -158,7 +169,7 @@ Lần chạy đầu, kho `data/ffr.duckdb` tự dựng từ `data/snapshot/` (kh
 | Đẩy dữ liệu lên bản công khai | `python -m tools.publish_data` |
 | Tự động hằng ngày (bộ ghi 08:50, bot) | `python tools/schedule_windows.py` (`--status`, `--remove`) |
 | Kiểm tra kết nối NEO | `python -m src.neo_api.neo_client` |
-| Kiểm thử (141 bài, không cần mạng) | `python -m pytest` |
+| Kiểm thử (160 bài, không cần mạng) | `python -m pytest` |
 
 **Deploy Streamlit Cloud:** tại share.streamlit.io chọn repo này, branch `main`, file `src/app/main.py`, Python 3.12, không cần secrets. Mỗi lần `git push`, bản công khai tự cập nhật.
 

@@ -181,3 +181,18 @@ def test_recorder_supervisor_yields_to_another_process(monkeypatch):
         _t.sleep(0.01)
     _t.sleep(0.2)
     assert len(calls) == 1
+
+
+def test_recorder_does_not_quit_on_lunch_break_silence(monkeypatch):
+    """Lỗi 08/12/2026 12:49: nghỉ trưa không có lệnh khớp, bộ ghi coi là đứt luồng và tự thoát giữa phiên –
+    kéo theo một lượt đẩy toàn bộ xoá mất ảnh chụp trực tiếp, web lùi về phiên hôm trước."""
+    from datetime import datetime as _dt
+
+    from src.common import timeutil as tu
+    cases = {"10:30": True, "11:29": True, "11:30": False, "12:49": False, "12:59": False,
+             "13:00": True, "14:30": True, "15:30": False}
+    for hhmm, expect in cases.items():
+        monkeypatch.setattr(tu, "now_vn", lambda h=hhmm: _dt(2026, 12, 8, int(h[:2]), int(h[3:])))
+        assert tu.in_matching() is expect, hhmm          # chỉ giờ khớp lệnh mới coi im lặng là bất thường
+    monkeypatch.setattr(tu, "now_vn", lambda: _dt(2026, 12, 5, 10, 30))
+    assert tu.in_matching() is False                      # thứ Bảy

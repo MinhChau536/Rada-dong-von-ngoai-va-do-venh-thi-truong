@@ -29,7 +29,7 @@ import pandas as pd
 
 from src.common.config import env, get, ssi_base_url, ssi_stream_url
 from src.common.logging import get_logger
-from src.common.timeutil import in_recorder_window, in_session, now_vn
+from src.common.timeutil import in_matching, in_recorder_window, in_session, now_vn
 from src.data import database as db
 from src.finance.domestic import active_imbalance
 
@@ -138,7 +138,7 @@ class Recorder:
 
     def check_silence(self) -> None:
         quiet = time.monotonic() - self.last_msg
-        if in_session() and quiet > self.silence and not self.degraded:
+        if in_matching() and quiet > self.silence and not self.degraded:   # nghỉ trưa im lặng là bình thường
             self.degraded = True
             msg = f"Luồng WebSocket SSI im lặng {int(quiet)} giây trong phiên"
             log.warning(msg)
@@ -322,7 +322,7 @@ def _run_stream(Auth, Stream, cfg, rec, syms, symbols, seconds, t_end) -> Dict:
                         last_build = time.monotonic()
                     rec.check_silence()
                     quiet = time.monotonic() - rec.last_msg
-                    if (t_end is None and in_session()                 # máy ngủ / mất mạng: kết nối cũ không tự sống lại
+                    if (t_end is None and in_matching()               # máy ngủ / mất mạng: kết nối cũ không tự sống lại
                             and quiet > float(get("stream.restart_after_sec", 420))):
                         log.warning("Luồng im lặng %.0f phút – thoát để bộ ghi được bật lại với kết nối mới", quiet / 60)
                         restart = True

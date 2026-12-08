@@ -32,6 +32,19 @@ def in_session(ts: datetime | None = None) -> bool:
     return _t(get("session.open", "09:00")) <= ts.time() <= _t(get("session.close", "15:00"))
 
 
+def in_break(ts: datetime | None = None) -> bool:
+    """Giờ nghỉ trưa (11:30–13:00): sàn không khớp lệnh nào nên luồng im lặng là bình thường, không phải mất
+    kết nối. Thiếu kiểm tra này thì bộ ghi coi cả giờ nghỉ là đứt luồng và tự thoát giữa phiên (gặp 08/12/2026
+    lúc 12:49: thoát sau 49 phút im lặng, kéo theo một lượt đẩy xoá mất ảnh chụp trực tiếp của phiên)."""
+    ts = ts or now_vn()
+    return _t(get("session.break_start", "11:30")) <= ts.time() < _t(get("session.break_end", "13:00"))
+
+
+def in_matching(ts: datetime | None = None) -> bool:
+    """Đang trong giờ KHỚP LỆNH: trong phiên và không phải giờ nghỉ trưa."""
+    return in_session(ts) and not in_break(ts)
+
+
 def in_recorder_window(ts: datetime | None = None) -> bool:
     ts = ts or now_vn()
     if ts.weekday() >= 5:

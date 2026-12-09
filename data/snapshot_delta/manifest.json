@@ -1,5 +1,5 @@
 {
- "created": "2026-12-08 21:33:22",
+ "created": "2026-12-09 09:13:44",
  "base_created": "2026-11-26 11:11:29",
  "base_last": "2026-11-25",
  "source": "SSI FastConnect V3",
@@ -166,8 +166,8 @@
   },
   "ingest_log": {
    "mode": "full",
-   "rows": 64372,
-   "total_rows": 64372,
+   "rows": 64441,
+   "total_rows": 64441,
    "files": [
     "data_0.parquet"
    ]
@@ -214,8 +214,8 @@
   },
   "raw_index_components": {
    "mode": "full",
-   "rows": 511,
-   "total_rows": 511,
+   "rows": 541,
+   "total_rows": 541,
    "files": [
     "data_0.parquet"
    ]
@@ -230,16 +230,16 @@
   },
   "raw_securities": {
    "mode": "full",
-   "rows": 15802,
-   "total_rows": 15802,
+   "rows": 16745,
+   "total_rows": 16745,
    "files": [
     "data_0.parquet"
    ]
   },
   "raw_stream": {
    "mode": "full",
-   "rows": 17195,
-   "total_rows": 17195,
+   "rows": 17225,
+   "total_rows": 17225,
    "files": [
     "data_0.parquet"
    ]
@@ -268,8 +268,8 @@
   },
   "source_events": {
    "mode": "full",
-   "rows": 17,
-   "total_rows": 17,
+   "rows": 18,
+   "total_rows": 18,
    "files": [
     "data_0.parquet"
    ]

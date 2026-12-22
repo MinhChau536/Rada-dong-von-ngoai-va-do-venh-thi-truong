@@ -4,6 +4,8 @@ cảnh báo từ alerts.dispatch() (cooldown, giới hạn ngày); báo sự c�
 """
 from __future__ import annotations
 
+import re
+import time
 from datetime import datetime
 from typing import Dict, Optional
 
@@ -17,6 +19,8 @@ from src.reports import closing, context, snapshot
 from src.data import database as db
 
 log = get_logger(__name__)
+INCIDENT_QUIET_SEC = 1800          # 30 phút giữa hai tin sự cố cùng loại
+_INCIDENT_SENT: Dict[str, float] = {}
 
 
 def midday_brief() -> Dict:
@@ -64,4 +68,12 @@ def run_alerts(system: Optional[Dict] = None, now: Optional[datetime] = None) ->
 
 
 def data_incident(message: str) -> None:
+    """Báo sự cố dữ liệu, nhưng chặn lặp: cùng một loại sự cố chỉ nhắn tối đa INCIDENT_QUIET_SEC một lần (số trong
+    tin không tính là khác loại), để một lần đứt luồng kéo dài không biến thành chuỗi tin giống hệt nhau."""
+    key = re.sub(r"\d+", "#", message)
+    t = time.monotonic()
+    if t - _INCIDENT_SENT.get(key, -INCIDENT_QUIET_SEC * 2) < INCIDENT_QUIET_SEC:
+        log.info("Bỏ tin sự cố trùng (đã nhắn trong %d phút): %s", INCIDENT_QUIET_SEC // 60, message)
+        return
+    _INCIDENT_SENT[key] = t
     send_message(f"🛠 Sự cố dữ liệu: {message}")

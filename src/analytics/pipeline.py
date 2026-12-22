@@ -26,11 +26,19 @@ log = get_logger(__name__)
 PCT_METRICS = ["D", "CR5", "IQR_pct", "AD", "NF_total", "HHI", "median_ret_pct"]
 
 
+def _universe(path: Optional[Path] = None) -> pd.DataFrame:
+    """Bảng dim_universe của kho. query_df trả khung RỖNG KHÔNG CỘT khi kho thiếu bảng, nên nơi dùng sẽ vỡ vì
+    KeyError 'universe' (22/12/2026: 65 lượt dựng phiên tạm tính hỏng vì kho tạm bị tiến trình khác xoá giữa chừng)
+    → luôn trả khung đủ cột để phần sau chỉ thấy "chưa có nhóm nào"."""
+    uni = db.query_df("SELECT universe, symbol FROM dim_universe", path=path)
+    return uni if "universe" in uni.columns else pd.DataFrame(columns=["universe", "symbol"])
+
+
 def load_inputs(path: Optional[Path] = None) -> Dict[str, pd.DataFrame]:
     stock = db.query_df("SELECT * FROM fact_daily_stock ORDER BY trade_date, symbol", path=path)
     index = db.query_df("SELECT * FROM fact_daily_index ORDER BY trade_date", path=path)
     sec = db.query_df("SELECT symbol, sec_type, exchange, listed_share, as_of FROM dim_securities", path=path)
-    uni = db.query_df("SELECT universe, symbol FROM dim_universe", path=path)
+    uni = _universe(path)
     return {"stock": stock, "index": index, "sec": sec, "uni": uni}
 
 
@@ -121,7 +129,7 @@ def compute(path: Optional[Path] = None, write: bool = True) -> Dict[str, object
     # ── nhóm đối chứng (B6.1) – cần vốn hóa & thanh khoản ──
     from src.analytics.event_study import match_control
     ctrl = match_control(s, write=write and path is None)   # chỉ kho chính được ghi config/control_group.csv (kho tạm của kiểm thử thì không)
-    uni = db.query_df("SELECT universe, symbol FROM dim_universe", path=path)
+    uni = _universe(path)
     uni = uni[uni["universe"] != "CONTROL"]
     if ctrl is not None and not ctrl.empty:
         uni = pd.concat([uni, pd.DataFrame({"universe": "CONTROL", "symbol": ctrl["control_symbol"]})])

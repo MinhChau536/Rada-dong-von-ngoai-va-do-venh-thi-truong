@@ -196,3 +196,66 @@ def test_recorder_does_not_quit_on_lunch_break_silence(monkeypatch):
         assert tu.in_matching() is expect, hhmm          # chỉ giờ khớp lệnh mới coi im lặng là bất thường
     monkeypatch.setattr(tu, "now_vn", lambda: _dt(2026, 12, 5, 10, 30))
     assert tu.in_matching() is False                      # thứ Bảy
+
+
+def test_only_one_recorder_wins_the_lock_when_two_start_together(monkeypatch, tmp_path):
+    """Khóa phải nguyên tử: 22/12/2026 hai bộ ghi bật cách nhau 2 giây, cả hai cùng thấy khóa của phiên trước nên
+    cùng chạy – giành nhau data/live_build.duckdb (65 lượt dựng phiên hỏng) và gửi trùng cảnh báo Telegram."""
+    import os
+
+    from src.data import autoupdate, recorder_ssi as R
+
+    me = os.getpid()
+    lock = tmp_path / ".recorder.lock"
+    lock.write_text("2026-12-21 pid=999999", encoding="utf-8")       # khóa cũ của phiên trước
+    monkeypatch.setattr(autoupdate, "REC_LOCK", lock)
+    monkeypatch.setattr(R, "now_vn", lambda: datetime(2026, 12, 22, 8, 56))
+    monkeypatch.setattr(autoupdate, "_pid_alive", lambda pid: pid in (me, 4242))
+
+    assert R._claim_lock() is True                                   # bộ ghi thứ nhất giành được
+    assert lock.read_text(encoding="utf-8") == f"2026-12-22 pid={me}"
+
+    monkeypatch.setattr(os, "getpid", lambda: 4242)                  # bộ ghi thứ hai: tiến trình khác, còn sống
+    monkeypatch.setattr(os, "getppid", lambda: 4241)
+    assert R._claim_lock() is False
+    assert lock.read_text(encoding="utf-8") == f"2026-12-22 pid={me}"  # khóa vẫn của bộ ghi thứ nhất
+
+
+def test_lock_is_reclaimed_when_the_holder_is_gone(monkeypatch, tmp_path):
+    """Khóa của một tiến trình đã tắt (máy sập giữa phiên) không được chặn phiên sau."""
+    import os
+
+    from src.data import autoupdate, recorder_ssi as R
+
+    lock = tmp_path / ".recorder.lock"
+    lock.write_text("2026-12-22 pid=999999", encoding="utf-8")
+    monkeypatch.setattr(autoupdate, "REC_LOCK", lock)
+    monkeypatch.setattr(R, "now_vn", lambda: datetime(2026, 12, 22, 9, 10))
+    monkeypatch.setattr(autoupdate, "_pid_alive", lambda pid: pid != 999999)
+    assert R._claim_lock() is True
+    assert lock.read_text(encoding="utf-8") == f"2026-12-22 pid={os.getpid()}"
+
+
+def test_same_incident_is_not_sent_twice_in_a_row(monkeypatch):
+    """Một lần đứt luồng kéo dài chỉ nhắn một tin: trước đây mỗi lượt kiểm tra im lặng lại gửi một tin gần như y hệt."""
+    from src.bot import jobs
+
+    sent = []
+    monkeypatch.setattr(jobs, "send_message", lambda text: sent.append(text) or True)
+    monkeypatch.setattr(jobs, "_INCIDENT_SENT", {})
+    jobs.data_incident("Luồng WebSocket SSI im lặng 1806 giây trong phiên")
+    jobs.data_incident("Luồng WebSocket SSI im lặng 1807 giây trong phiên")     # chỉ khác con số → cùng loại
+    assert len(sent) == 1
+    jobs.data_incident("Không lấy được số liệu cuối ngày")                      # loại khác → vẫn nhắn
+    assert len(sent) == 2
+
+
+def test_pipeline_survives_a_store_without_dim_universe(tmp_path):
+    """query_df trả khung RỖNG KHÔNG CỘT khi kho thiếu bảng → phần sau phải thấy "chưa có nhóm nào", không vỡ
+    vì KeyError 'universe' (65 lượt ngày 22/12/2026)."""
+    from src.analytics import pipeline
+
+    empty = tmp_path / "trong.duckdb"
+    uni = pipeline._universe(empty)
+    assert list(uni.columns) == ["universe", "symbol"] and uni.empty
+    assert uni[uni["universe"] != "CONTROL"].empty

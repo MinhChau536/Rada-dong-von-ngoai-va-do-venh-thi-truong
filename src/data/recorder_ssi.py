@@ -423,24 +423,55 @@ def _power_request(on: bool) -> None:
         _POWER["h"] = h
 
 
+def _lock_held_by_other(lock, today: str) -> bool:
+    """Khóa bộ ghi đang có chủ: cùng ngày và tiến trình ghi khóa vẫn sống. pid trong khóa có thể là tiến trình CHA
+    (python.exe của venv trên Windows chỉ là trình khởi chạy, tiến trình Python thật là con của nó) → coi là chính mình."""
+    import os
+    from src.data import autoupdate
+    for _ in range(10):                      # tệp khóa vừa tạo có thể còn rỗng vài mili giây – chờ chủ ghi pid vào
+        try:
+            txt = lock.read_text(encoding="utf-8").strip()
+        except OSError:
+            return False                     # khóa biến mất giữa chừng → coi như trống, giành lại
+        if "pid=" in txt:
+            try:
+                pid = int(txt.split("pid=")[-1])
+            except ValueError:
+                return False
+            if pid in (os.getpid(), os.getppid()):
+                return False
+            return txt.startswith(today) and autoupdate._pid_alive(pid)
+        time.sleep(0.2)
+    return True                              # rỗng suốt 2 giây: thà bỏ lượt còn hơn chạy trùng hai bộ ghi
+
+
 def _claim_lock() -> bool:
-    """Ghi data/.recorder.lock = 'ngày pid=…' (bộ ghi chạy từ Task Scheduler, app hoặc bot đều dùng chung một khóa)."""
+    """Giành data/.recorder.lock = 'ngày pid=…' (bộ ghi chạy từ Task Scheduler, app hoặc bot đều dùng chung một khóa).
+    Tạo tệp bằng O_EXCL – thao tác nguyên tử của hệ điều hành – nên hai bộ ghi bật cùng lúc chỉ một cái giành được.
+    Kiểu đọc-rồi-ghi trước đây có kẽ hở: 22/12/2026 hai bộ ghi bật cách nhau 2 giây, cả hai cùng thấy khóa của phiên
+    trước nên cùng chạy, giành nhau data/live_build.duckdb (65 lượt "Dựng phiên tạm tính lỗi") và gửi trùng cảnh báo."""
     import os
     from src.data import autoupdate
     lock = autoupdate.REC_LOCK
     today = now_vn().strftime("%Y-%m-%d")
-    try:
-        if lock.exists():
-            txt = lock.read_text(encoding="utf-8")
-            pid = int(txt.split("pid=")[-1]) if "pid=" in txt else 0
-            # pid trong khóa có thể là tiến trình CHA (python.exe của venv trên Windows là trình khởi chạy, tiến trình
-            # Python thật là con của nó) → coi là chính mình
-            if txt.startswith(today) and pid not in (os.getpid(), os.getppid()) and autoupdate._pid_alive(pid):
+    for _ in range(2):                       # lượt 2 dành cho trường hợp vừa dọn được khóa cũ
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            if _lock_held_by_other(lock, today):
                 return False
-        lock.write_text(f"{today} pid={os.getpid()}", encoding="utf-8")
-    except Exception as exc:  # noqa: BLE001
-        log.warning("Không ghi được khóa bộ ghi: %s", exc)
-    return True
+            try:
+                lock.unlink()                # khóa cũ (khác ngày hoặc tiến trình đã tắt) → dọn rồi giành lại
+            except OSError:
+                pass
+            continue
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Không ghi được khóa bộ ghi: %s", exc)
+            return True                      # không khóa được thì vẫn ghi, đừng để mất cả phiên vì cái khóa
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(f"{today} pid={os.getpid()}")
+        return True
+    return False
 
 
 def close_from_stream(state: Dict) -> Optional[Dict]:

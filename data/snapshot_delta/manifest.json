@@ -1,5 +1,5 @@
 {
- "created": "2026-12-24 18:33:49",
+ "created": "2026-12-25 11:22:06",
  "base_created": "2026-11-26 11:11:29",
  "base_last": "2026-11-25",
  "source": "SSI FastConnect V3",
@@ -166,8 +166,8 @@
   },
   "ingest_log": {
    "mode": "full",
-   "rows": 94285,
-   "total_rows": 94285,
+   "rows": 95255,
+   "total_rows": 95255,
    "files": [
     "data_0.parquet"
    ]
@@ -238,8 +238,8 @@
   },
   "raw_stream": {
    "mode": "full",
-   "rows": 10396,
-   "total_rows": 10396,
+   "rows": 58243,
+   "total_rows": 58243,
    "files": [
     "data_0.parquet"
    ]
@@ -268,8 +268,8 @@
   },
   "source_events": {
    "mode": "full",
-   "rows": 34,
-   "total_rows": 34,
+   "rows": 37,
+   "total_rows": 37,
    "files": [
     "data_0.parquet"
    ]

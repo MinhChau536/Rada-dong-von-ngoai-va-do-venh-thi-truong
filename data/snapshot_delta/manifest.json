@@ -1,13 +1,13 @@
 {
- "created": "2026-12-28 15:20:33",
+ "created": "2026-12-28 15:33:25",
  "base_created": "2026-11-26 11:11:29",
  "base_last": "2026-11-25",
  "source": "SSI FastConnect V3",
  "tables": {
   "alert_log": {
    "mode": "full",
-   "rows": 688,
-   "total_rows": 688,
+   "rows": 696,
+   "total_rows": 696,
    "files": [
     "data_0.parquet"
    ]
@@ -38,8 +38,8 @@
   },
   "data_quality_log": {
    "mode": "full",
-   "rows": 8790,
-   "total_rows": 8790,
+   "rows": 8824,
+   "total_rows": 8824,
    "files": [
     "data_0.parquet"
    ]
@@ -62,8 +62,8 @@
   },
   "dim_securities": {
    "mode": "full",
-   "rows": 27665,
-   "total_rows": 27665,
+   "rows": 28925,
+   "total_rows": 28925,
    "files": [
     "data_0.parquet"
    ]
@@ -110,16 +110,16 @@
   },
   "fact_daily_stock": {
    "mode": "after",
-   "rows": 8923,
-   "total_rows": 1024886,
+   "rows": 9127,
+   "total_rows": 1025090,
    "files": [
     "data_0.parquet"
    ]
   },
   "fact_intraday": {
    "mode": "full",
-   "rows": 83973,
-   "total_rows": 83973,
+   "rows": 85396,
+   "total_rows": 85396,
    "files": [
     "data_0.parquet"
    ]
@@ -134,24 +134,24 @@
   },
   "indicator_group_daily": {
    "mode": "after",
-   "rows": 720,
-   "total_rows": 82729,
+   "rows": 721,
+   "total_rows": 82730,
    "files": [
     "data_0.parquet"
    ]
   },
   "indicator_intraday": {
    "mode": "full",
-   "rows": 2832,
-   "total_rows": 2832,
+   "rows": 2880,
+   "total_rows": 2880,
    "files": [
     "data_0.parquet"
    ]
   },
   "indicator_stock_daily": {
    "mode": "after",
-   "rows": 8923,
-   "total_rows": 1024886,
+   "rows": 9127,
+   "total_rows": 1025090,
    "files": [
     "data_0.parquet"
    ]
@@ -166,8 +166,8 @@
   },
   "ingest_log": {
    "mode": "full",
-   "rows": 98899,
-   "total_rows": 98899,
+   "rows": 99596,
+   "total_rows": 99596,
    "files": [
     "data_0.parquet"
    ]
@@ -206,8 +206,8 @@
   },
   "raw_daily_stock": {
    "mode": "after",
-   "rows": 8983,
-   "total_rows": 1024946,
+   "rows": 9127,
+   "total_rows": 1025090,
    "files": [
     "data_0.parquet"
    ]
@@ -222,8 +222,8 @@
   },
   "raw_intraday": {
    "mode": "full",
-   "rows": 83973,
-   "total_rows": 83973,
+   "rows": 85396,
+   "total_rows": 85396,
    "files": [
     "data_0.parquet"
    ]
@@ -238,8 +238,8 @@
   },
   "raw_stream": {
    "mode": "full",
-   "rows": 202778,
-   "total_rows": 202778,
+   "rows": 15871,
+   "total_rows": 15871,
    "files": [
     "data_0.parquet"
    ]

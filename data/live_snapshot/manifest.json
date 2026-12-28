@@ -1,16 +1,8 @@
 {
- "created": "2026-12-28 10:23:23",
+ "created": "2026-12-28 10:24:57",
  "session_date": "2026-12-28",
- "built_at": "2026-12-28 10:23:23.200168",
+ "built_at": "2026-12-28 10:24:57.321561",
  "tables": {
-  "fact_daily_index": {
-   "rows": 3,
-   "file": "fact_daily_index.parquet"
-  },
-  "fact_daily_stock": {
-   "rows": 375,
-   "file": "fact_daily_stock.parquet"
-  },
   "indicator_daily": {
    "rows": 1,
    "file": "indicator_daily.parquet"
@@ -24,7 +16,7 @@
    "file": "indicator_stock_daily.parquet"
   },
   "intraday_flow": {
-   "rows": 27,
+   "rows": 28,
    "file": "intraday_flow.parquet"
   },
   "leaders_daily": {

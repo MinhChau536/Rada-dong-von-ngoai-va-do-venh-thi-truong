@@ -1,16 +1,8 @@
 {
- "created": "2026-12-28 10:35:34",
+ "created": "2026-12-28 10:35:37",
  "session_date": "2026-12-28",
- "built_at": "2026-12-28 10:35:33.876169",
+ "built_at": "2026-12-28 10:35:37.248842",
  "tables": {
-  "fact_daily_index": {
-   "rows": 3,
-   "file": "fact_daily_index.parquet"
-  },
-  "fact_daily_stock": {
-   "rows": 375,
-   "file": "fact_daily_stock.parquet"
-  },
   "indicator_daily": {
    "rows": 1,
    "file": "indicator_daily.parquet"

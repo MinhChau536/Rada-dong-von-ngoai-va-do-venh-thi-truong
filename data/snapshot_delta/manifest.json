@@ -1,5 +1,5 @@
 {
- "created": "2026-12-28 15:15:20",
+ "created": "2026-12-28 15:20:33",
  "base_created": "2026-11-26 11:11:29",
  "base_last": "2026-11-25",
  "source": "SSI FastConnect V3",
@@ -166,8 +166,8 @@
   },
   "ingest_log": {
    "mode": "full",
-   "rows": 98771,
-   "total_rows": 98771,
+   "rows": 98899,
+   "total_rows": 98899,
    "files": [
     "data_0.parquet"
    ]
@@ -206,16 +206,16 @@
   },
   "raw_daily_stock": {
    "mode": "after",
-   "rows": 8923,
-   "total_rows": 1024886,
+   "rows": 8983,
+   "total_rows": 1024946,
    "files": [
     "data_0.parquet"
    ]
   },
   "raw_index_components": {
    "mode": "full",
-   "rows": 901,
-   "total_rows": 901,
+   "rows": 931,
+   "total_rows": 931,
    "files": [
     "data_0.parquet"
    ]
@@ -230,8 +230,8 @@
   },
   "raw_securities": {
    "mode": "full",
-   "rows": 28469,
-   "total_rows": 28469,
+   "rows": 29755,
+   "total_rows": 29755,
    "files": [
     "data_0.parquet"
    ]

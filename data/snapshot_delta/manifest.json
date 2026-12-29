@@ -1,13 +1,13 @@
 {
- "created": "2026-12-28 20:56:48",
+ "created": "2026-12-29 16:18:02",
  "base_created": "2026-11-26 11:11:29",
  "base_last": "2026-11-25",
  "source": "SSI FastConnect V3",
  "tables": {
   "alert_log": {
    "mode": "full",
-   "rows": 696,
-   "total_rows": 696,
+   "rows": 716,
+   "total_rows": 716,
    "files": [
     "data_0.parquet"
    ]
@@ -38,8 +38,8 @@
   },
   "data_quality_log": {
    "mode": "full",
-   "rows": 8824,
-   "total_rows": 8824,
+   "rows": 8860,
+   "total_rows": 8860,
    "files": [
     "data_0.parquet"
    ]
@@ -62,8 +62,8 @@
   },
   "dim_securities": {
    "mode": "full",
-   "rows": 28925,
-   "total_rows": 28925,
+   "rows": 30178,
+   "total_rows": 30178,
    "files": [
     "data_0.parquet"
    ]
@@ -102,56 +102,56 @@
   },
   "fact_daily_index": {
    "mode": "full",
-   "rows": 10940,
-   "total_rows": 10940,
+   "rows": 10943,
+   "total_rows": 10943,
    "files": [
     "data_0.parquet"
    ]
   },
   "fact_daily_stock": {
    "mode": "after",
-   "rows": 9127,
-   "total_rows": 1025090,
+   "rows": 9691,
+   "total_rows": 1025654,
    "files": [
     "data_0.parquet"
    ]
   },
   "fact_intraday": {
    "mode": "full",
-   "rows": 85396,
-   "total_rows": 85396,
+   "rows": 86818,
+   "total_rows": 86818,
    "files": [
     "data_0.parquet"
    ]
   },
   "indicator_daily": {
    "mode": "full",
-   "rows": 2743,
-   "total_rows": 2743,
+   "rows": 2744,
+   "total_rows": 2744,
    "files": [
     "data_0.parquet"
    ]
   },
   "indicator_group_daily": {
    "mode": "after",
-   "rows": 721,
-   "total_rows": 82730,
+   "rows": 752,
+   "total_rows": 82761,
    "files": [
     "data_0.parquet"
    ]
   },
   "indicator_intraday": {
    "mode": "full",
-   "rows": 2880,
-   "total_rows": 2880,
+   "rows": 2928,
+   "total_rows": 2928,
    "files": [
     "data_0.parquet"
    ]
   },
   "indicator_stock_daily": {
    "mode": "after",
-   "rows": 9127,
-   "total_rows": 1025090,
+   "rows": 9691,
+   "total_rows": 1025654,
    "files": [
     "data_0.parquet"
    ]
@@ -166,24 +166,24 @@
   },
   "ingest_log": {
    "mode": "full",
-   "rows": 99596,
-   "total_rows": 99596,
+   "rows": 102163,
+   "total_rows": 102163,
    "files": [
     "data_0.parquet"
    ]
   },
   "intraday_flow": {
    "mode": "full",
-   "rows": 3946,
-   "total_rows": 3946,
+   "rows": 4084,
+   "total_rows": 4084,
    "files": [
     "data_0.parquet"
    ]
   },
   "leaders_daily": {
    "mode": "after",
-   "rows": 240,
-   "total_rows": 27189,
+   "rows": 250,
+   "total_rows": 27199,
    "files": [
     "data_0.parquet"
    ]
@@ -198,48 +198,48 @@
   },
   "raw_daily_index": {
    "mode": "full",
-   "rows": 10940,
-   "total_rows": 10940,
+   "rows": 10943,
+   "total_rows": 10943,
    "files": [
     "data_0.parquet"
    ]
   },
   "raw_daily_stock": {
    "mode": "after",
-   "rows": 9127,
-   "total_rows": 1025090,
+   "rows": 9691,
+   "total_rows": 1025654,
    "files": [
     "data_0.parquet"
    ]
   },
   "raw_index_components": {
    "mode": "full",
-   "rows": 931,
-   "total_rows": 931,
+   "rows": 961,
+   "total_rows": 961,
    "files": [
     "data_0.parquet"
    ]
   },
   "raw_intraday": {
    "mode": "full",
-   "rows": 85396,
-   "total_rows": 85396,
+   "rows": 86818,
+   "total_rows": 86818,
    "files": [
     "data_0.parquet"
    ]
   },
   "raw_securities": {
    "mode": "full",
-   "rows": 29755,
-   "total_rows": 29755,
+   "rows": 31034,
+   "total_rows": 31034,
    "files": [
     "data_0.parquet"
    ]
   },
   "raw_stream": {
    "mode": "full",
-   "rows": 15871,
-   "total_rows": 15871,
+   "rows": 13142,
+   "total_rows": 13142,
    "files": [
     "data_0.parquet"
    ]
@@ -307,5 +307,5 @@
    ]
   }
  },
- "last_session": "2026-12-28 00:00:00"
+ "last_session": "2026-12-29 00:00:00"
 }

@@ -1,5 +1,5 @@
 {
- "created": "2026-12-29 16:18:02",
+ "created": "2026-12-29 18:59:04",
  "base_created": "2026-11-26 11:11:29",
  "base_last": "2026-11-25",
  "source": "SSI FastConnect V3",
@@ -38,8 +38,8 @@
   },
   "data_quality_log": {
    "mode": "full",
-   "rows": 8860,
-   "total_rows": 8860,
+   "rows": 8893,
+   "total_rows": 8893,
    "files": [
     "data_0.parquet"
    ]
@@ -166,8 +166,8 @@
   },
   "ingest_log": {
    "mode": "full",
-   "rows": 102163,
-   "total_rows": 102163,
+   "rows": 102980,
+   "total_rows": 102980,
    "files": [
     "data_0.parquet"
    ]
